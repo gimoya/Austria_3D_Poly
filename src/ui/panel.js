@@ -13,6 +13,8 @@ export function mountPanel(root, state, handlers) {
       <label>Extent m <input id="sizeM" type="number" step="50" value="${state.sizeM}" /></label>
       <label>Resolution m <input id="cellM" type="number" min="1" max="10" step="1" value="${state.cellM}" /></label>
       <label>Steepness ° <input id="slopeDeg" type="number" min="0" max="90" step="1" value="${state.slopeDeg}" /></label>
+      <label>Trees <input id="showTrees" type="checkbox" ${state.showTrees ? "checked" : ""} /></label>
+      <label>Buildings <input id="showBuildings" type="checkbox" ${state.showBuildings ? "checked" : ""} /></label>
       <button id="reload">Load terrain</button>
       <p class="hint">Left-drag orbits, right-drag pans, wheel zooms.</p>
     `;
@@ -29,6 +31,12 @@ export function mountPanel(root, state, handlers) {
     });
     root.querySelector("#slopeDeg").addEventListener("input", () => {
       handlers.onSlope(Number(root.querySelector("#slopeDeg").value));
+    });
+    root.querySelector("#showTrees").addEventListener("change", () => {
+      handlers.onShowTrees(root.querySelector("#showTrees").checked);
+    });
+    root.querySelector("#showBuildings").addEventListener("change", () => {
+      handlers.onShowBuildings(root.querySelector("#showBuildings").checked);
     });
   }
 

@@ -1,5 +1,9 @@
 import * as THREE from "three";
-import { openRing, shapeFromPolygon } from "../geom/polygon.js";
+import {
+  clipPolygonToTerrain,
+  openRing,
+  shapeFromPolygon,
+} from "../geom/polygon.js";
 import { sampleHeight } from "../terrain/heightfield.js";
 
 function centroid(ring) {
@@ -231,17 +235,21 @@ function gableEndFaces(pts, eavesM, maxM, obb) {
 export function buildBuildings(hf, buildings, ortho) {
   const group = new THREE.Group();
   group.name = "buildings";
+  const half = hf.sizeM / 2;
 
   for (const building of buildings) {
     for (const rings of building.polygons) {
       if (!rings.length || rings[0].length < 4) {
         throw new Error(`Building ${building.id} has a degenerate ring.`);
       }
-      const { shape, outer } = shapeFromPolygon(rings);
+      const clipped = clipPolygonToTerrain(rings, half);
+      if (!clipped) continue;
+      const { shape, outer } = shapeFromPolygon(clipped);
       const mid = centroid(outer);
-      if (sampleHeight(hf, mid.x, mid.z) == null) continue;
-      const ground = footprintMinHeight(hf, rings);
-      if (ground == null) continue;
+      const ground = footprintMinHeight(hf, clipped);
+      if (ground == null) {
+        throw new Error(`Building ${building.id} clipped footprint has no terrain height.`);
+      }
 
       const rise = building.maxM - building.heightM;
       const eavesGableM = 2 * building.heightM - building.maxM;

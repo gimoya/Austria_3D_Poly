@@ -31,6 +31,8 @@ const state = {
   sizeM: 400,
   cellM: 1,
   slopeDeg: 50,
+  showTrees: true,
+  showBuildings: true,
 };
 
 let terrainMesh = null;
@@ -41,6 +43,14 @@ let scenery = null;
 function setStatus(text) {
   statusEl.textContent = text;
   statusEl.hidden = !text;
+}
+
+function applySceneryVisibility() {
+  if (!scenery) return;
+  const trees = scenery.getObjectByName("trees");
+  const buildings = scenery.getObjectByName("buildings");
+  if (trees) trees.visible = state.showTrees;
+  if (buildings) buildings.visible = state.showBuildings;
 }
 
 function disposeObject(obj) {
@@ -117,6 +127,7 @@ async function loadTerrain() {
     scenery.add(buildTrees(natural, treeDetections));
     scenery.add(buildBuildings(natural, buildings, ortho));
     viewer.root.add(scenery);
+    applySceneryVisibility();
 
     viewer.controls.target.set(0, 20, 0);
     viewer.setCameraMode("iso");
@@ -151,5 +162,13 @@ const panel = mountPanel(document.getElementById("panel"), state, {
   onSlope: (slopeDeg) => {
     state.slopeDeg = slopeDeg;
     if (terrainMesh) setTerrainSlope(terrainMesh.material, slopeDeg);
+  },
+  onShowTrees: (showTrees) => {
+    state.showTrees = showTrees;
+    applySceneryVisibility();
+  },
+  onShowBuildings: (showBuildings) => {
+    state.showBuildings = showBuildings;
+    applySceneryVisibility();
   },
 });
