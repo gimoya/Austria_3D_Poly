@@ -1,0 +1,37 @@
+export function mountPanel(root, state, handlers) {
+  function render() {
+    root.innerHTML = `
+      <h1>Austria_3D_Poly</h1>
+      <div class="row">
+        <button data-cam="orbit">Orbit</button>
+        <button data-cam="iso">Isometric</button>
+        <button data-cam="top">Top</button>
+      </div>
+      <h2>Terrain</h2>
+      <p class="site">${state.lat.toFixed(6)} °N, ${state.lon.toFixed(6)} °E</p>
+      <button id="pick">Pick location</button>
+      <label>Extent m <input id="sizeM" type="number" step="50" value="${state.sizeM}" /></label>
+      <label>Resolution m <input id="cellM" type="number" min="1" max="10" step="1" value="${state.cellM}" /></label>
+      <label>Steepness ° <input id="slopeDeg" type="number" min="0" max="90" step="1" value="${state.slopeDeg}" /></label>
+      <button id="reload">Load terrain</button>
+      <p class="hint">Left-drag orbits, right-drag pans, wheel zooms.</p>
+    `;
+
+    root.querySelectorAll("button[data-cam]").forEach((btn) => {
+      btn.addEventListener("click", () => handlers.onCamera(btn.dataset.cam));
+    });
+    root.querySelector("#pick").addEventListener("click", () => handlers.onPick());
+    root.querySelector("#reload").addEventListener("click", () => {
+      handlers.onReload({
+        sizeM: Number(root.querySelector("#sizeM").value),
+        cellM: Number(root.querySelector("#cellM").value),
+      });
+    });
+    root.querySelector("#slopeDeg").addEventListener("input", () => {
+      handlers.onSlope(Number(root.querySelector("#slopeDeg").value));
+    });
+  }
+
+  render();
+  return { refresh: render };
+}

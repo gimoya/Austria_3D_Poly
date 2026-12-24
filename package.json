@@ -1,0 +1,21 @@
+{
+  "name": "Austria_3D_Poly",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "geotiff": "^3.0.5",
+    "leaflet": "^1.9.4",
+    "proj4": "^2.23.0",
+    "sql.js-httpvfs": "^0.8.12",
+    "three": "^0.188.0"
+  },
+  "devDependencies": {
+    "vite": "^5.4.21"
+  }
+}

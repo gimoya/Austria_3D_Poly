@@ -1,0 +1,162 @@
+:root {
+  color-scheme: dark;
+  --bg: #12140f;
+  --panel: #1c2118;
+  --line: #3a4332;
+  --text: #e8eadf;
+  --muted: #9aa38c;
+  --accent: #c4a15a;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--text);
+  font: 13px/1.4 "Segoe UI", sans-serif;
+}
+
+#view {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+#panel {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  width: 280px;
+  max-height: calc(100% - 56px);
+  overflow: auto;
+  padding: 12px;
+  background: color-mix(in srgb, var(--panel) 92%, transparent);
+  border: 1px solid var(--line);
+}
+
+#panel h1 {
+  margin: 0 0 8px;
+  font-size: 16px;
+  letter-spacing: 0.04em;
+}
+
+#panel h2 {
+  margin: 12px 0 6px;
+  font-size: 12px;
+  color: var(--accent);
+  text-transform: uppercase;
+}
+
+#panel label {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 4px 8px;
+  margin: 6px 0;
+  color: var(--muted);
+}
+
+#panel input[type="number"] {
+  width: 100%;
+  background: #10140e;
+  color: var(--text);
+  border: 1px solid var(--line);
+  padding: 4px 6px;
+}
+
+#panel .hint {
+  margin: 6px 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+#panel .site {
+  margin: 6px 0;
+  color: var(--text);
+}
+
+#panel #pick {
+  width: 100%;
+  margin: 0 0 8px;
+}
+
+#picker {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: grid;
+  place-items: center;
+  background: #000a;
+}
+
+.picker-card {
+  width: min(720px, calc(100% - 32px));
+  padding: 12px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+}
+
+.picker-card h2 {
+  margin: 0 0 8px;
+  font-size: 12px;
+  color: var(--accent);
+  text-transform: uppercase;
+}
+
+#picker-map {
+  width: 100%;
+  height: 420px;
+  background: #10140e;
+}
+
+.picker-coords {
+  margin: 8px 0;
+  color: var(--text);
+}
+
+.picker-card .row {
+  justify-content: flex-end;
+}
+
+.row {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+button {
+  background: #2a3324;
+  color: var(--text);
+  border: 1px solid var(--line);
+  padding: 5px 8px;
+  cursor: pointer;
+}
+
+button:hover {
+  border-color: var(--accent);
+}
+
+#status {
+  position: absolute;
+  left: 50%;
+  bottom: 36px;
+  transform: translateX(-50%);
+  padding: 6px 10px;
+  background: #000a;
+  border: 1px solid var(--line);
+}
+
+#attrib {
+  position: absolute;
+  right: 10px;
+  bottom: 8px;
+  color: var(--muted);
+  font-size: 11px;
+}
