@@ -1,9 +1,12 @@
+import { hitCell } from "./bev.js";
+
 const DB_NAME = "austria-3d-poly";
 const STORE = "views";
 const MAX_BYTES = 150 * 1024 * 1024;
 
 export function viewKey({ lat, lon, sizeM, cellM }) {
-  return `${lat.toFixed(6)},${lon.toFixed(6)},${sizeM},${cellM}`;
+  const { hitE, hitN } = hitCell(lat, lon);
+  return `${hitE},${hitN},${sizeM},${cellM}`;
 }
 
 function openDb() {

@@ -2,7 +2,11 @@ import * as THREE from "three";
 import { sampleHeight } from "../terrain/heightfield.js";
 
 const EVERGREEN_H = 5.1;
-const DECIDUOUS_H = 4.5;
+const DECIDUOUS_H = 3.85;
+const SHRUB_H = 1.95;
+const SHRUB_DIAM = 0.7;
+const ALPINE_CROWN = 0.6;
+const ALPINE_MIN_M = 1700;
 
 function makeEvergreen() {
   const group = new THREE.Group();
@@ -30,11 +34,32 @@ function makeEvergreen() {
 function makeDeciduous() {
   const group = new THREE.Group();
   const trunk = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.14, 0.2, 2.2, 5),
+    new THREE.CylinderGeometry(0.14, 0.2, 1.7, 5),
     new THREE.MeshStandardMaterial({ color: 0x5c4a3a, roughness: 0.95 }),
   );
-  trunk.position.y = 1.1;
+  trunk.position.y = 0.85;
   group.add(trunk);
+  const crownMat = new THREE.MeshStandardMaterial({
+    color: 0x6a7a45,
+    roughness: 0.88,
+  });
+  const blobs = [
+    [0, 2.6, 0, 1.5],
+    [0.7, 2.3, 0.2, 1.1],
+    [-0.6, 2.4, -0.3, 1.15],
+    [0.1, 3.0, -0.5, 1.0],
+  ];
+  for (const [x, y, z, r] of blobs) {
+    const blob = new THREE.Mesh(new THREE.IcosahedronGeometry(r, 0), crownMat);
+    blob.position.set(x, y, z);
+    blob.scale.y = 0.85;
+    group.add(blob);
+  }
+  return group;
+}
+
+function makeShrub() {
+  const group = new THREE.Group();
   const crownMat = new THREE.MeshStandardMaterial({
     color: 0x6a7a45,
     roughness: 0.88,
@@ -45,10 +70,19 @@ function makeDeciduous() {
     [-0.6, 2.9, -0.3, 1.15],
     [0.1, 3.5, -0.5, 1.0],
   ];
+  let minY = Infinity;
+  const meshes = [];
   for (const [x, y, z, r] of blobs) {
-    const blob = new THREE.Mesh(new THREE.IcosahedronGeometry(r, 0), crownMat);
-    blob.position.set(x, y, z);
+    const radius = r * SHRUB_DIAM;
+    const blob = new THREE.Mesh(new THREE.IcosahedronGeometry(radius, 0), crownMat);
+    blob.position.set(x * SHRUB_DIAM, y, z * SHRUB_DIAM);
     blob.scale.y = 0.85;
+    meshes.push(blob);
+    const bottom = y - radius * 0.85;
+    if (bottom < minY) minY = bottom;
+  }
+  for (const blob of meshes) {
+    blob.position.y -= minY;
     group.add(blob);
   }
   return group;
@@ -61,7 +95,11 @@ function bakeParts(proto) {
     if (!obj.isMesh) return;
     const geometry = obj.geometry.clone();
     geometry.applyMatrix4(obj.matrixWorld);
-    parts.push({ geometry, material: obj.material });
+    parts.push({
+      geometry,
+      material: obj.material,
+      crown: obj.geometry.type !== "CylinderGeometry",
+    });
   });
   return parts;
 }
@@ -71,11 +109,18 @@ export function buildTrees(hf, detections) {
   group.name = "trees";
   const evergreen = bakeParts(makeEvergreen());
   const deciduous = bakeParts(makeDeciduous());
-  const instances = { evergreen: [], deciduous: [] };
+  const shrub = bakeParts(makeShrub());
+  const instances = { evergreen: [], deciduous: [], shrub: [] };
+  const crownXZ = hf.zmin > ALPINE_MIN_M ? ALPINE_CROWN : 1;
 
   for (const tree of detections) {
     const y = sampleHeight(hf, tree.x, tree.z);
-    const protoH = tree.kind === "evergreen" ? EVERGREEN_H : DECIDUOUS_H;
+    const protoH =
+      tree.kind === "evergreen"
+        ? EVERGREEN_H
+        : tree.kind === "shrub"
+          ? SHRUB_H
+          : DECIDUOUS_H;
     instances[tree.kind].push({
       x: tree.x,
       y: y - hf.zmin,
@@ -86,15 +131,17 @@ export function buildTrees(hf, detections) {
   }
 
   const dummy = new THREE.Object3D();
+  const partsByKind = { evergreen, deciduous, shrub };
   for (const [kind, list] of Object.entries(instances)) {
     if (!list.length) continue;
-    const parts = kind === "evergreen" ? evergreen : deciduous;
+    const parts = partsByKind[kind];
     for (const part of parts) {
       const mesh = new THREE.InstancedMesh(part.geometry, part.material, list.length);
       list.forEach((item, i) => {
         dummy.position.set(item.x, item.y, item.z);
         dummy.rotation.set(0, item.yaw, 0);
-        dummy.scale.setScalar(item.scale);
+        const xz = part.crown ? item.scale * crownXZ : item.scale;
+        dummy.scale.set(xz, item.scale, xz);
         dummy.updateMatrix();
         mesh.setMatrixAt(i, dummy.matrix);
       });

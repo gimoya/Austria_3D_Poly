@@ -72,7 +72,7 @@ export function buildWater(hf, waters) {
       const geometry = new THREE.ShapeGeometry(shapeFromPolygon(clipped).shape);
       geometry.rotateX(-Math.PI / 2);
       const mesh = new THREE.Mesh(geometry, material);
-      mesh.position.y = height - hf.zmin;
+      mesh.position.y = height - hf.zmin + 0.05;
       mesh.receiveShadow = true;
       group.add(mesh);
     }

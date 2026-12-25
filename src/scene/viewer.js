@@ -13,13 +13,13 @@ export function createViewer(canvas) {
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x8eacc4);
-  scene.fog = new THREE.Fog(0x8eacc4, 420, 980);
+  scene.fog = new THREE.Fog(0x8eacc4, 1400, 3200);
 
   const camera = new THREE.PerspectiveCamera(
     55,
     canvas.clientWidth / canvas.clientHeight,
     0.2,
-    2500,
+    4000,
   );
   camera.position.set(90, 70, 110);
 

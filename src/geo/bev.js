@@ -11,6 +11,8 @@ proj4.defs("EPSG:3035", EPSG_3035);
 proj4.defs("EPSG:31255", EPSG_31255);
 
 const TILE_M = 50000;
+export const GRID_M = 500;
+export const EXTENTS_M = [500, 1000, 1500, 2000];
 const DATASET = "20250915";
 const TILE_URL = (kind, n, e) =>
   `https://data.bev.gv.at/download/ALS/${kind}/${DATASET}/ALS_${kind}_CRS3035RES50000mN${n}E${e}.tif`;
@@ -43,16 +45,34 @@ function tilesForBounds(kind, minX, minY, maxX, maxY) {
   return tiles;
 }
 
-function bevExtent(lat, lon, sizeM) {
-  const [cx, cy] = wgs84ToLaea(lon, lat);
-  const half = sizeM / 2;
+export function hitCell(lat, lon) {
+  const [east, north] = wgs84ToLaea(lon, lat);
   return {
-    cx,
-    cy,
-    minX: cx - half,
-    maxX: cx + half,
-    minY: cy - half,
-    maxY: cy + half,
+    hitE: Math.floor(east / GRID_M) * GRID_M,
+    hitN: Math.floor(north / GRID_M) * GRID_M,
+  };
+}
+
+export function bevExtent(lat, lon, sizeM) {
+  if (!EXTENTS_M.includes(sizeM)) {
+    throw new Error("Extent must be 500, 1000, 1500 or 2000 m.");
+  }
+  const { hitE, hitN } = hitCell(lat, lon);
+  const cells = sizeM / GRID_M;
+  const before = Math.floor((cells - 1) / 2);
+  const minX = hitE - before * GRID_M;
+  const minY = hitN - before * GRID_M;
+  const maxX = minX + sizeM;
+  const maxY = minY + sizeM;
+  return {
+    hitE,
+    hitN,
+    cx: (minX + maxX) / 2,
+    cy: (minY + maxY) / 2,
+    minX,
+    maxX,
+    minY,
+    maxY,
   };
 }
 
@@ -172,7 +192,7 @@ async function loadBevGrid({
   kind,
   lat,
   lon,
-  sizeM = 400,
+  sizeM = 500,
   cellM = 1,
   onProgress = () => {},
 }) {

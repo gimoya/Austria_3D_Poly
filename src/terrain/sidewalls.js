@@ -1,50 +1,132 @@
 import * as THREE from "three";
 
 const BASE_UNDER_MIN_M = 50;
-const TEXTURE_DEPTH_M = 80;
-const TEXTURE_TILE_M = 10;
+const TEXTURE_DEPTH_M = 220;
+const TEXTURE_TILE_M = 160;
+const TEX_W = 1024;
+const TOP_SOIL_M = 2.9;
 const ROCK_V_TOP = 0.28;
 const ROCK_V_BOTTOM = 0.02;
+const TOP_SOIL_RGB = [156, 128, 92];
+const UNDER_LAYERS = [
+  { thickM: 16.8, rgb: [186, 168, 140] },
+  { thickM: 26.4, rgb: [112, 110, 106] },
+  { thickM: 42.0, rgb: [132, 138, 142] },
+  { thickM: 146.1, rgb: [168, 176, 180] },
+];
 
 function hash(x, y) {
   const n = Math.sin(x * 127.1 + y * 311.7) * 43758.5453;
   return n - Math.floor(n);
 }
 
-function layerColor(depthM, n) {
-  const layers = [
-    { until: 2.9, rgb: [92, 68, 46] },
-    { until: 8.5, rgb: [186, 168, 140] },
-    { until: 17.3, rgb: [112, 110, 106] },
-    { until: 31.3, rgb: [132, 138, 142] },
-    { until: TEXTURE_DEPTH_M, rgb: [168, 176, 180] },
-  ];
-  let rgb = layers[layers.length - 1].rgb;
-  for (const layer of layers) {
-    if (depthM <= layer.until) {
-      rgb = layer.rgb;
-      break;
+function wrap(i, period) {
+  return ((i % period) + period) % period;
+}
+
+function fade(t) {
+  return t * t * (3 - 2 * t);
+}
+
+function valueNoise(x, y, period) {
+  const x0 = Math.floor(x);
+  const y0 = Math.floor(y);
+  const fx = fade(x - x0);
+  const fy = fade(y - y0);
+  const v00 = hash(wrap(x0, period), y0);
+  const v10 = hash(wrap(x0 + 1, period), y0);
+  const v01 = hash(wrap(x0, period), y0 + 1);
+  const v11 = hash(wrap(x0 + 1, period), y0 + 1);
+  const a = v00 + (v10 - v00) * fx;
+  const b = v01 + (v11 - v01) * fx;
+  return a + (b - a) * fy;
+}
+
+function islandNoise(x, y, layer) {
+  const n1 = valueNoise(x / 128 + layer * 3.1, y / 128 + layer * 1.7, TEX_W / 128);
+  const n2 = valueNoise(x / 64 + 8.4, y / 64 + layer * 2.2, TEX_W / 64);
+  const n3 = valueNoise(x / 256 + layer * 5.4, y / 128 + 2.8, TEX_W / 256);
+  return n1 * 0.46 + n2 * 0.24 + n3 * 0.3;
+}
+
+function undulation(x, layer) {
+  const n1 = valueNoise(x / 128 + layer * 2.3, layer * 4.1, TEX_W / 128);
+  const n2 = valueNoise(x / 64 + 5.5, layer * 1.7 + 3.3, TEX_W / 64);
+  return (n1 * 0.68 + n2 * 0.32) * 2 - 1;
+}
+
+function thicknessScale(x, layer) {
+  return 1 + 0.2 * undulation(x, layer);
+}
+
+function stoneShade(x, y, layer) {
+  const cell = hash(layer + 1.3, 4.8) > 0.45 ? 32 : 64;
+  const period = TEX_W / cell;
+  const warpX = (valueNoise(x / 64 + layer, y / 64, TEX_W / 64) - 0.5) * 22;
+  const warpY = (valueNoise(x / 64 + 6.2, y / 64 + layer, TEX_W / 64) - 0.5) * 22;
+  const ox0 = hash(layer + 2.2, 7.1) * cell;
+  const oy0 = hash(layer + 5.5, 3.4) * cell;
+  const sx = x + ox0 + warpX;
+  const sy = y + oy0 + warpY;
+  const cx = Math.floor(sx / cell);
+  const cy = Math.floor(sy / cell);
+  let best = Infinity;
+  let id = 0;
+  for (let oy = -1; oy <= 1; oy++) {
+    for (let ox = -1; ox <= 1; ox++) {
+      const ix = wrap(cx + ox, period);
+      const iy = cy + oy;
+      const px = (cx + ox + hash(ix, iy + 4.2 + layer)) * cell;
+      const py = (cy + oy + hash(ix + 8.1, iy + 1.7 + layer)) * cell;
+      const dx = sx - px;
+      const dy = sy - py;
+      const d = dx * dx + dy * dy;
+      if (d < best) {
+        best = d;
+        id = hash(ix + 2.4, iy + 6.6 + layer);
+      }
     }
   }
-  const speck = (n - 0.5) * 26;
-  const pebble =
-    depthM > 2.9 && depthM < 17.3 && n > 0.88
-      ? 18
-      : depthM > 17.3 && n > 0.84
-        ? 20
-        : depthM > 17.3 && n < 0.16
-          ? -22
-          : 0;
+  const edge = Math.sqrt(best) / cell;
+  const tone = (id - 0.5) * 70;
+  const crack = edge > 0.4 ? -22 : 0;
+  return tone + crack;
+}
+
+function layerColor(depthM, x, y, n) {
+  let rgb = UNDER_LAYERS[UNDER_LAYERS.length - 1].rgb;
+  let stony = true;
+  let layer = UNDER_LAYERS.length;
+  const soilUntil = TOP_SOIL_M + undulation(x, 0) * 0.35;
+  if (depthM <= soilUntil) {
+    rgb = TOP_SOIL_RGB;
+    stony = false;
+  } else {
+    let until = soilUntil;
+    for (let i = 0; i < UNDER_LAYERS.length; i++) {
+      until += UNDER_LAYERS[i].thickM * thicknessScale(x, i + 1);
+      if (depthM <= until) {
+        rgb = UNDER_LAYERS[i].rgb;
+        stony = true;
+        layer = i + 1;
+        break;
+      }
+    }
+  }
+  const grain = (n - 0.5) * (stony ? 8 : 16);
+  const islandCut = 0.46 + valueNoise(x / 128 + layer * 1.9, y / 96 + 4.4, TEX_W / 128) * 0.22;
+  const island = stony && islandNoise(x, y, layer) < islandCut;
+  const rock = stony && !island ? stoneShade(x, y, layer) : island ? (islandNoise(x, y, layer) - 0.4) * 18 : 0;
   return [
-    Math.max(0, Math.min(255, rgb[0] + speck + pebble)),
-    Math.max(0, Math.min(255, rgb[1] + speck + pebble)),
-    Math.max(0, Math.min(255, rgb[2] + speck + pebble)),
+    Math.max(0, Math.min(255, rgb[0] + grain + rock)),
+    Math.max(0, Math.min(255, rgb[1] + grain + rock)),
+    Math.max(0, Math.min(255, rgb[2] + grain + rock)),
   ];
 }
 
 function soilTexture() {
-  const w = 256;
-  const h = 512;
+  const w = TEX_W;
+  const h = 1024;
   const canvas = document.createElement("canvas");
   canvas.width = w;
   canvas.height = h;
@@ -54,8 +136,7 @@ function soilTexture() {
     const depthM = (y / (h - 1)) * TEXTURE_DEPTH_M;
     for (let x = 0; x < w; x++) {
       const n = hash(x, y);
-      const wave = (hash(x * 0.12, 2.2) - 0.5) * 0.4;
-      const [r, g, b] = layerColor(Math.max(0, depthM + wave), n);
+      const [r, g, b] = layerColor(depthM, x, y, n);
       const i = (y * w + x) * 4;
       image.data[i] = r;
       image.data[i + 1] = g;

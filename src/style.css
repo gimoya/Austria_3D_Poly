@@ -134,7 +134,8 @@ body,
   color: var(--muted);
 }
 
-#panel input[type="number"] {
+#panel input[type="number"],
+#panel select {
   width: 100%;
   background: #10140e;
   color: var(--text);

@@ -1,6 +1,7 @@
 import "./style.css";
 import * as THREE from "three";
 import {
+  EXTENTS_M,
   cropHeightfield,
   dtmCoverageBounds,
   loadBevHeightfield,
@@ -10,7 +11,7 @@ import { loadForestMask } from "./geo/forest.js";
 import { loadBuildings } from "./geo/buildings.js";
 import { loadWaterPolygons } from "./geo/water.js";
 import { loadOrtho, orthoFromImage } from "./geo/ortho.js";
-import { buildTerrainGeometry, extentX, extentZ } from "./terrain/heightfield.js";
+import { buildTerrainGeometry, extentX, extentZ, sampleHeight } from "./terrain/heightfield.js";
 import { orthoColors } from "./terrain/drape.js";
 import {
   createTerrainMaterial,
@@ -35,7 +36,7 @@ const viewer = createViewer(canvas);
 const state = {
   lat: 47.245083,
   lon: 11.418067,
-  sizeM: 400,
+  sizeM: 500,
   cellM: 1,
   slopeDeg: 50,
   showTrees: true,
@@ -46,6 +47,7 @@ let terrainMesh = null;
 let sidewallMesh = null;
 let waterMesh = null;
 let scenery = null;
+let loadedHf = null;
 
 let lastDebugStatus = "";
 
@@ -57,6 +59,18 @@ function setStatus(text) {
     lastDebugStatus = key;
     debugLog(text);
   }
+}
+
+function keepStartCameraAboveTerrain() {
+  if (!loadedHf) return;
+  const cam = viewer.camera;
+  const height = sampleHeight(loadedHf, cam.position.x, cam.position.z);
+  if (height == null) {
+    throw new Error("Start camera is not above the terrain mesh.");
+  }
+  const minY = height - loadedHf.zmin + 50;
+  if (cam.position.y < minY) cam.position.y = minY;
+  viewer.controls.update();
 }
 
 function applySceneryVisibility() {
@@ -124,8 +138,14 @@ function applyLoadedView({
   viewer.root.add(scenery);
   applySceneryVisibility();
 
-  viewer.controls.target.set(0, 20, 0);
+  loadedHf = natural;
+  const centerH = sampleHeight(natural, 0, 0);
+  if (centerH == null) {
+    throw new Error("Terrain mesh has no height at the view center.");
+  }
+  viewer.controls.target.set(0, centerH - natural.zmin, 0);
   viewer.setCameraMode("iso");
+  keepStartCameraAboveTerrain();
 
   setStatus(
     `Terrain ${extentX(natural)}×${extentZ(natural)} m · ${natural.cellM} m · elevation ${natural.zmin.toFixed(0)}–${natural.zmax.toFixed(0)} m`,
@@ -139,8 +159,8 @@ async function loadTerrain() {
     if (!Number.isInteger(state.cellM) || state.cellM < 1 || state.cellM > 10) {
       throw new Error("Resolution must be an integer from 1 to 10 m.");
     }
-    if (!Number.isInteger(state.sizeM) || state.sizeM < 50 || state.sizeM > 2000) {
-      throw new Error("Extent must be an integer from 50 to 2000 m.");
+    if (!EXTENTS_M.includes(state.sizeM)) {
+      throw new Error("Extent must be 500, 1000, 1500 or 2000 m.");
     }
     if (state.sizeM % state.cellM !== 0) {
       throw new Error("Extent must be divisible by resolution.");
@@ -227,7 +247,10 @@ async function loadTerrain() {
 }
 
 const panel = mountPanel(document.getElementById("panel-body"), state, {
-  onCamera: (mode) => viewer.setCameraMode(mode),
+  onCamera: (mode) => {
+    viewer.setCameraMode(mode);
+    keepStartCameraAboveTerrain();
+  },
   onPick: () => {
     openLocationPicker({
       lat: state.lat,

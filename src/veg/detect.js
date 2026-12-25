@@ -71,14 +71,16 @@ export function detectTrees(hf, ndom, forestMask) {
       const id = idx(hf, i, j);
       if (!forestMask[id]) continue;
       const heightM = ndom[id];
-      if (heightM < 3) continue;
+      if (heightM < 2.5) continue;
       if (!isLocalMax(ndom, hf, i, j, radius)) continue;
       const pointed = heightM - ringMean(ndom, hf, i, j) > 1.2;
+      const kind =
+        heightM <= 4 ? "shrub" : pointed ? "evergreen" : "deciduous";
       trees.push({
         x: -((hf.nx - 1) * hf.cellM) / 2 + i * hf.cellM,
         z: -((hf.ny - 1) * hf.cellM) / 2 + j * hf.cellM,
         heightM,
-        kind: pointed ? "evergreen" : "deciduous",
+        kind,
         yaw: ((i * 12.9898 + j * 78.233) % 1) * Math.PI * 2,
       });
     }
