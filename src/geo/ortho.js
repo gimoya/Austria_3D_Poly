@@ -1,11 +1,13 @@
+import { extentX, extentZ } from "../terrain/heightfield.js";
+
 const WMS = "https://kataster.bev.gv.at/ortho/ows";
 
 export async function loadOrtho(hf, onProgress = () => {}) {
   onProgress("Loading BEV orthophoto…");
   const minX = hf.originEast;
-  const maxX = hf.originEast + hf.sizeM;
+  const maxX = hf.originEast + extentX(hf);
   const maxY = hf.originNorth;
-  const minY = hf.originNorth - hf.sizeM;
+  const minY = hf.originNorth - extentZ(hf);
   const size = 1024;
   const url =
     `${WMS}?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap` +
@@ -36,8 +38,8 @@ export async function loadOrtho(hf, onProgress = () => {}) {
 
 export function orthoFromImage(hf, image) {
   function sample(x, z) {
-    const u = ((x + hf.sizeM / 2) / hf.sizeM) * (image.width - 1);
-    const v = ((z + hf.sizeM / 2) / hf.sizeM) * (image.height - 1);
+    const u = ((x + extentX(hf) / 2) / extentX(hf)) * (image.width - 1);
+    const v = ((z + extentZ(hf) / 2) / extentZ(hf)) * (image.height - 1);
     const x0 = Math.max(0, Math.min(image.width - 1, Math.floor(u)));
     const y0 = Math.max(0, Math.min(image.height - 1, Math.floor(v)));
     const x1 = Math.min(image.width - 1, x0 + 1);

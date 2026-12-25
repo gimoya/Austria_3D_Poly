@@ -1,8 +1,16 @@
 import * as THREE from "three";
 
+export function extentX(hf) {
+  return (hf.nx - 1) * hf.cellM;
+}
+
+export function extentZ(hf) {
+  return (hf.ny - 1) * hf.cellM;
+}
+
 export function sampleHeight(hf, x, z) {
-  const fx = (x + hf.sizeM / 2) / hf.cellM;
-  const fz = (z + hf.sizeM / 2) / hf.cellM;
+  const fx = (x + extentX(hf) / 2) / hf.cellM;
+  const fz = (z + extentZ(hf) / 2) / hf.cellM;
   if (fx < 0 || fz < 0 || fx > hf.nx - 1 || fz > hf.ny - 1) return null;
   const i0 = Math.floor(fx);
   const j0 = Math.floor(fz);
@@ -23,15 +31,17 @@ export function sampleHeight(hf, x, z) {
 }
 
 export function buildTerrainGeometry(hf, colors) {
-  const { nx, ny, cellM, sizeM, heights, zmin } = hf;
+  const { nx, ny, cellM, heights, zmin } = hf;
+  const halfX = extentX(hf) / 2;
+  const halfZ = extentZ(hf) / 2;
   const positions = new Float32Array(nx * ny * 3);
   const cols = colors;
 
   for (let j = 0; j < ny; j++) {
     for (let i = 0; i < nx; i++) {
       const idx = j * nx + i;
-      const x = -sizeM / 2 + i * cellM;
-      const z = -sizeM / 2 + j * cellM;
+      const x = -halfX + i * cellM;
+      const z = -halfZ + j * cellM;
       positions[idx * 3] = x;
       positions[idx * 3 + 1] = heights[idx] - zmin;
       positions[idx * 3 + 2] = z;

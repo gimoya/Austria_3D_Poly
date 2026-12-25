@@ -75,8 +75,8 @@ export function detectTrees(hf, ndom, forestMask) {
       if (!isLocalMax(ndom, hf, i, j, radius)) continue;
       const pointed = heightM - ringMean(ndom, hf, i, j) > 1.2;
       trees.push({
-        x: -hf.sizeM / 2 + i * hf.cellM,
-        z: -hf.sizeM / 2 + j * hf.cellM,
+        x: -((hf.nx - 1) * hf.cellM) / 2 + i * hf.cellM,
+        z: -((hf.ny - 1) * hf.cellM) / 2 + j * hf.cellM,
         heightM,
         kind: pointed ? "evergreen" : "deciduous",
         yaw: ((i * 12.9898 + j * 78.233) % 1) * Math.PI * 2,

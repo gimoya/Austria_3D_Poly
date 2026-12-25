@@ -7,7 +7,7 @@ export function createViewer(canvas) {
     antialias: true,
   });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.setSize(canvas.clientWidth, canvas.clientHeight, false);
   renderer.shadowMap.enabled = true;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
 
@@ -17,7 +17,7 @@ export function createViewer(canvas) {
 
   const camera = new THREE.PerspectiveCamera(
     55,
-    window.innerWidth / window.innerHeight,
+    canvas.clientWidth / canvas.clientHeight,
     0.2,
     2500,
   );
@@ -44,9 +44,11 @@ export function createViewer(canvas) {
   scene.add(root);
 
   function resize() {
-    camera.aspect = window.innerWidth / window.innerHeight;
+    const width = canvas.clientWidth;
+    const height = canvas.clientHeight;
+    camera.aspect = width / height;
     camera.updateProjectionMatrix();
-    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setSize(width, height, false);
   }
   window.addEventListener("resize", resize);
 
@@ -76,5 +78,6 @@ export function createViewer(canvas) {
     camera,
     controls,
     setCameraMode,
+    resize,
   };
 }

@@ -6,7 +6,7 @@ import {
   polygonBounds,
   shapeFromPolygon,
 } from "../geom/polygon.js";
-import { sampleHeight } from "../terrain/heightfield.js";
+import { extentX, extentZ, sampleHeight } from "../terrain/heightfield.js";
 
 function median(values) {
   const sorted = values.slice().sort((a, b) => a - b);
@@ -17,16 +17,17 @@ function median(values) {
 
 function planeHeight(hf, rings) {
   const bounds = polygonBounds(rings);
-  const half = hf.sizeM / 2;
-  const i0 = Math.max(0, Math.floor((bounds.minX + half) / hf.cellM));
-  const i1 = Math.min(hf.nx - 1, Math.ceil((bounds.maxX + half) / hf.cellM));
-  const j0 = Math.max(0, Math.floor((bounds.minZ + half) / hf.cellM));
-  const j1 = Math.min(hf.ny - 1, Math.ceil((bounds.maxZ + half) / hf.cellM));
+  const halfX = extentX(hf) / 2;
+  const halfZ = extentZ(hf) / 2;
+  const i0 = Math.max(0, Math.floor((bounds.minX + halfX) / hf.cellM));
+  const i1 = Math.min(hf.nx - 1, Math.ceil((bounds.maxX + halfX) / hf.cellM));
+  const j0 = Math.max(0, Math.floor((bounds.minZ + halfZ) / hf.cellM));
+  const j1 = Math.min(hf.ny - 1, Math.ceil((bounds.maxZ + halfZ) / hf.cellM));
   const heights = [];
   for (let j = j0; j <= j1; j++) {
-    const z = -half + j * hf.cellM;
+    const z = -halfZ + j * hf.cellM;
     for (let i = i0; i <= i1; i++) {
-      const x = -half + i * hf.cellM;
+      const x = -halfX + i * hf.cellM;
       if (!pointInPolygon(x, z, rings)) continue;
       heights.push(hf.heights[j * hf.nx + i]);
     }
@@ -56,14 +57,15 @@ export function buildWater(hf, waters) {
     polygonOffsetFactor: -1,
     polygonOffsetUnits: -1,
   });
-  const half = hf.sizeM / 2;
+  const halfX = extentX(hf) / 2;
+  const halfZ = extentZ(hf) / 2;
 
   for (const water of waters) {
     for (const rings of water.polygons) {
       if (!rings.length || rings[0].length < 4) {
         throw new Error(`Water ${water.id} has a degenerate ring.`);
       }
-      const clipped = clipPolygonToTerrain(rings, half);
+      const clipped = clipPolygonToTerrain(rings, halfX, halfZ);
       if (!clipped) continue;
       const height = planeHeight(hf, clipped);
       if (height == null) continue;

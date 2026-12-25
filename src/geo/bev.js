@@ -1,5 +1,6 @@
 import { fromUrl } from "geotiff";
 import proj4 from "proj4";
+import { withFetchProgress } from "./fetchProgress.js";
 
 const EPSG_3035 =
   "+proj=laea +lat_0=52 +lon_0=10 +x_0=4321000 +y_0=3210000 +ellps=GRS80 +towgs84=0,0,0,0,0,0,0 +units=m +no_defs";
@@ -186,13 +187,18 @@ async function loadBevGrid({
 
   const windows = [];
   for (const tile of tiles) {
-    onProgress(`Loading BEV ${kind} ${tile.n}/${tile.e}…`);
-    const win = await readTileWindow(
-      tile,
-      minX - pad,
-      minY - pad,
-      maxX + pad,
-      maxY + pad,
+    const label = `Loading BEV ${kind} ${tile.n}/${tile.e}…`;
+    onProgress(`${label} 1%`);
+    const win = await withFetchProgress(
+      (pct) => onProgress(`${label} ${pct}%`),
+      () =>
+        readTileWindow(
+          tile,
+          minX - pad,
+          minY - pad,
+          maxX + pad,
+          maxY + pad,
+        ),
     );
     if (win) windows.push(win);
   }
@@ -206,7 +212,7 @@ async function loadBevGrid({
   let zmin = Infinity;
   let zmax = -Infinity;
 
-  onProgress(`Building ${kind} grid…`);
+  onProgress(`Building ${kind} grid… 1%`);
   for (let j = 0; j < ny; j++) {
     const north = maxY - j * cellM;
     for (let i = 0; i < nx; i++) {
@@ -218,17 +224,22 @@ async function loadBevGrid({
       }
       heights[j * nx + i] = z;
     }
+    const pct = Math.max(1, Math.min(100, Math.round((100 * (j + 1)) / ny)));
+    onProgress(`Building ${kind} grid… ${pct}%`);
   }
 
   fillHoles(heights, nx, ny);
 
+  let finite = 0;
   for (let i = 0; i < heights.length; i++) {
     const z = heights[i];
-    if (!Number.isFinite(z)) {
-      throw new Error(`Gaps in the BEV ${kind} grid, choose another extent.`);
-    }
+    if (!Number.isFinite(z)) continue;
+    finite++;
     if (z < zmin) zmin = z;
     if (z > zmax) zmax = z;
+  }
+  if (!finite) {
+    throw new Error(`No BEV ${kind} elevations in this extent.`);
   }
 
   return {
@@ -243,6 +254,93 @@ async function loadBevGrid({
     originNorth: maxY,
     centerEast: cx,
     centerNorth: cy,
+  };
+}
+
+function rowHasGap(heights, nx, j, i0, i1) {
+  for (let i = i0; i <= i1; i++) {
+    if (!Number.isFinite(heights[j * nx + i])) return true;
+  }
+  return false;
+}
+
+function colHasGap(heights, nx, i, j0, j1) {
+  for (let j = j0; j <= j1; j++) {
+    if (!Number.isFinite(heights[j * nx + i])) return true;
+  }
+  return false;
+}
+
+export function dtmCoverageBounds(dtm) {
+  const { nx, ny, heights, originEast, originNorth, cellM } = dtm;
+  let i0 = 0;
+  let i1 = nx - 1;
+  let j0 = 0;
+  let j1 = ny - 1;
+
+  while (j0 <= j1 && rowHasGap(heights, nx, j0, i0, i1)) j0++;
+  while (j1 >= j0 && rowHasGap(heights, nx, j1, i0, i1)) j1--;
+  while (i0 <= i1 && colHasGap(heights, nx, i0, j0, j1)) i0++;
+  while (i1 >= i0 && colHasGap(heights, nx, i1, j0, j1)) i1--;
+
+  if (i0 > i1 || j0 > j1) {
+    throw new Error("No BEV DTM coverage in this extent.");
+  }
+
+  for (let j = j0; j <= j1; j++) {
+    if (rowHasGap(heights, nx, j, i0, i1)) {
+      throw new Error("Gaps in the BEV DTM grid, choose another extent.");
+    }
+  }
+
+  return {
+    minEast: originEast + i0 * cellM,
+    maxEast: originEast + i1 * cellM,
+    maxNorth: originNorth - j0 * cellM,
+    minNorth: originNorth - j1 * cellM,
+  };
+}
+
+export function cropHeightfield(hf, bounds) {
+  const i0 = Math.ceil((bounds.minEast - hf.originEast) / hf.cellM - 1e-6);
+  const i1 = Math.floor((bounds.maxEast - hf.originEast) / hf.cellM + 1e-6);
+  const j0 = Math.ceil((hf.originNorth - bounds.maxNorth) / hf.cellM - 1e-6);
+  const j1 = Math.floor((hf.originNorth - bounds.minNorth) / hf.cellM + 1e-6);
+  if (i0 < 0 || j0 < 0 || i1 >= hf.nx || j1 >= hf.ny || i0 > i1 || j0 > j1) {
+    throw new Error("Cropped BEV bounds fall outside the loaded grid.");
+  }
+
+  const nx = i1 - i0 + 1;
+  const ny = j1 - j0 + 1;
+  const heights = new Float32Array(nx * ny);
+  let zmin = Infinity;
+  let zmax = -Infinity;
+  for (let j = 0; j < ny; j++) {
+    for (let i = 0; i < nx; i++) {
+      const z = hf.heights[(j0 + j) * hf.nx + (i0 + i)];
+      if (!Number.isFinite(z)) {
+        throw new Error("Gaps in the cropped BEV grid, choose another extent.");
+      }
+      heights[j * nx + i] = z;
+      if (z < zmin) zmin = z;
+      if (z > zmax) zmax = z;
+    }
+  }
+
+  const originEast = hf.originEast + i0 * hf.cellM;
+  const originNorth = hf.originNorth - j0 * hf.cellM;
+  return {
+    sizeM: hf.sizeM,
+    cellM: hf.cellM,
+    nx,
+    ny,
+    heights,
+    zmin,
+    zmax,
+    originEast,
+    originNorth,
+    centerEast: originEast + ((nx - 1) * hf.cellM) / 2,
+    centerNorth: originNorth - ((ny - 1) * hf.cellM) / 2,
   };
 }
 

@@ -38,7 +38,7 @@ function clipEdge(ring, inside, intersect) {
   return out;
 }
 
-function clipRingToTerrain(ring, half) {
+function clipRingToTerrain(ring, halfX, halfZ) {
   const pts = openRing(ring);
   const clipX = (a, b, x) => {
     const t = (x - a.x) / (b.x - a.x);
@@ -48,20 +48,20 @@ function clipRingToTerrain(ring, half) {
     const t = (z - a.z) / (b.z - a.z);
     return { x: a.x + t * (b.x - a.x), z };
   };
-  let clipped = clipEdge(pts, (p) => p.x >= -half, (a, b) => clipX(a, b, -half));
-  clipped = clipEdge(clipped, (p) => p.x <= half, (a, b) => clipX(a, b, half));
-  clipped = clipEdge(clipped, (p) => p.z >= -half, (a, b) => clipZ(a, b, -half));
-  clipped = clipEdge(clipped, (p) => p.z <= half, (a, b) => clipZ(a, b, half));
+  let clipped = clipEdge(pts, (p) => p.x >= -halfX, (a, b) => clipX(a, b, -halfX));
+  clipped = clipEdge(clipped, (p) => p.x <= halfX, (a, b) => clipX(a, b, halfX));
+  clipped = clipEdge(clipped, (p) => p.z >= -halfZ, (a, b) => clipZ(a, b, -halfZ));
+  clipped = clipEdge(clipped, (p) => p.z <= halfZ, (a, b) => clipZ(a, b, halfZ));
   if (clipped.length < 3) return [];
   return closeRing(clipped);
 }
 
-export function clipPolygonToTerrain(rings, half) {
-  const outer = clipRingToTerrain(rings[0], half);
+export function clipPolygonToTerrain(rings, halfX, halfZ) {
+  const outer = clipRingToTerrain(rings[0], halfX, halfZ);
   if (outer.length < 4) return null;
   const clipped = [outer];
   for (let h = 1; h < rings.length; h++) {
-    const hole = clipRingToTerrain(rings[h], half);
+    const hole = clipRingToTerrain(rings[h], halfX, halfZ);
     if (hole.length >= 4) clipped.push(hole);
   }
   return clipped;

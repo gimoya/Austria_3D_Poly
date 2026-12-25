@@ -7,13 +7,22 @@
   </head>
   <body>
     <div id="app">
-      <canvas id="view"></canvas>
-      <button type="button" id="panel-toggle" aria-pressed="true">Panel on</button>
-      <aside id="panel"></aside>
-      <div id="status" hidden></div>
-      <footer id="attrib">
-        Data source: BEV ALS DTM/DSM 1 m (as of 15.09.2025), BEV DOP, BEV DLM Bauwerke, BEV DLM Wasser, BFW Waldkarte, CC BY 4.0. Map: © OpenStreetMap
-      </footer>
+      <div id="stage">
+        <canvas id="view"></canvas>
+        <button type="button" id="panel-toggle" aria-pressed="true">Panel on</button>
+        <aside id="panel">
+          <div id="panel-body"></div>
+          <div id="status" hidden></div>
+        </aside>
+        <footer id="attrib">
+          Data source: BEV ALS DTM/DSM 1 m (as of 15.09.2025), BEV DOP, BEV DLM Bauwerke, BEV DLM Wasser, BFW Waldkarte, CC BY 4.0. Map:
+          <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>
+        </footer>
+      </div>
+      <aside id="debug-log" hidden>
+        <h2>Debug</h2>
+        <div id="debug-lines"></div>
+      </aside>
     </div>
     <script type="module" src="/src/main.js"></script>
   </body>

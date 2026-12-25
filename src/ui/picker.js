@@ -26,7 +26,8 @@ export function openLocationPicker({ lat, lon, onConfirm }) {
   });
   L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
     maxZoom: 19,
-    attribution: "&copy; OpenStreetMap",
+    attribution:
+      '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>',
   }).addTo(map);
 
   const marker = L.circleMarker([lat, lon], {

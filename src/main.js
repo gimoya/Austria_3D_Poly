@@ -1,11 +1,16 @@
 import "./style.css";
 import * as THREE from "three";
-import { loadBevHeightfield, loadBevSurfacefield } from "./geo/bev.js";
+import {
+  cropHeightfield,
+  dtmCoverageBounds,
+  loadBevHeightfield,
+  loadBevSurfacefield,
+} from "./geo/bev.js";
 import { loadForestMask } from "./geo/forest.js";
 import { loadBuildings } from "./geo/buildings.js";
 import { loadWaterPolygons } from "./geo/water.js";
 import { loadOrtho, orthoFromImage } from "./geo/ortho.js";
-import { buildTerrainGeometry } from "./terrain/heightfield.js";
+import { buildTerrainGeometry, extentX, extentZ } from "./terrain/heightfield.js";
 import { orthoColors } from "./terrain/drape.js";
 import {
   createTerrainMaterial,
@@ -21,6 +26,7 @@ import { createViewer } from "./scene/viewer.js";
 import { mountPanel } from "./ui/panel.js";
 import { openLocationPicker } from "./ui/picker.js";
 import { readView, viewKey, writeView } from "./geo/stash.js";
+import { debugLog, watchDebugHash } from "./ui/debug.js";
 
 const statusEl = document.getElementById("status");
 const canvas = document.getElementById("view");
@@ -41,9 +47,16 @@ let sidewallMesh = null;
 let waterMesh = null;
 let scenery = null;
 
+let lastDebugStatus = "";
+
 function setStatus(text) {
   statusEl.textContent = text;
   statusEl.hidden = !text;
+  const key = text.replace(/\s+\d+%$/, "");
+  if (text && key !== lastDebugStatus) {
+    lastDebugStatus = key;
+    debugLog(text);
+  }
 }
 
 function applySceneryVisibility() {
@@ -87,6 +100,7 @@ function applyLoadedView({
   disposeObject(waterMesh);
   disposeObject(scenery);
 
+  debugLog("Building terrain mesh");
   terrainMesh = new THREE.Mesh(
     buildTerrainGeometry(natural, orthoColors(natural, ortho)),
     createTerrainMaterial(state.slopeDeg),
@@ -94,14 +108,18 @@ function applyLoadedView({
   terrainMesh.receiveShadow = true;
   viewer.root.add(terrainMesh);
 
+  debugLog("Building sidewalls");
   sidewallMesh = buildSidewallMesh(natural);
   viewer.root.add(sidewallMesh);
 
+  debugLog(`Building water mesh (${waters.length})`);
   waterMesh = buildWater(natural, waters);
   viewer.root.add(waterMesh);
 
   scenery = new THREE.Group();
+  debugLog(`Building trees (${treeDetections.length})`);
   scenery.add(buildTrees(natural, treeDetections));
+  debugLog(`Building buildings (${buildings.length})`);
   scenery.add(buildBuildings(natural, buildings, ortho));
   viewer.root.add(scenery);
   applySceneryVisibility();
@@ -110,7 +128,7 @@ function applyLoadedView({
   viewer.setCameraMode("iso");
 
   setStatus(
-    `Terrain ${natural.sizeM} m · ${natural.cellM} m · elevation ${natural.zmin.toFixed(0)}–${natural.zmax.toFixed(0)} m`,
+    `Terrain ${extentX(natural)}×${extentZ(natural)} m · ${natural.cellM} m · elevation ${natural.zmin.toFixed(0)}–${natural.zmax.toFixed(0)} m`,
   );
   setTimeout(() => setStatus(""), 3500);
 }
@@ -132,6 +150,7 @@ async function loadTerrain() {
     setStatus("Checking local stash…");
     const stashed = await readView(key);
     if (stashed) {
+      debugLog(`Stash hit ${key}`);
       const natural = stashed.natural ?? stashed.fineDtm;
       const image = new ImageData(
         stashed.orthoImage.data,
@@ -147,6 +166,7 @@ async function loadTerrain() {
       });
       return;
     }
+    debugLog(`Stash miss ${key}`);
 
     const loadOpts = {
       lat: state.lat,
@@ -154,22 +174,29 @@ async function loadTerrain() {
       sizeM: state.sizeM,
       onProgress: setStatus,
     };
-    const fineDtm = await loadBevHeightfield({ ...loadOpts, cellM: 1 });
-    const fineDsm = await loadBevSurfacefield({ ...loadOpts, cellM: 1 });
+    const fineDtmRaw = await loadBevHeightfield({ ...loadOpts, cellM: 1 });
+    const fineDsmRaw = await loadBevSurfacefield({ ...loadOpts, cellM: 1 });
+    const bounds = dtmCoverageBounds(fineDtmRaw);
+    const fineDtm = cropHeightfield(fineDtmRaw, bounds);
+    const fineDsm = cropHeightfield(fineDsmRaw, bounds);
     const natural =
       state.cellM === 1
         ? fineDtm
-        : await loadBevHeightfield({ ...loadOpts, cellM: state.cellM });
+        : cropHeightfield(
+            await loadBevHeightfield({ ...loadOpts, cellM: state.cellM }),
+            bounds,
+          );
     const forest = await loadForestMask(fineDtm, setStatus);
     const ortho = await loadOrtho(natural, setStatus);
     const buildings = await loadBuildings(natural, setStatus);
     const waters = await loadWaterPolygons(natural, setStatus);
-    const treeDetections = detectTrees(
-      fineDtm,
-      buildNdom(fineDtm, fineDsm),
-      forest.mask,
-    );
+    debugLog("Building nDOM");
+    const ndom = buildNdom(fineDtm, fineDsm);
+    debugLog("Detecting trees");
+    const treeDetections = detectTrees(fineDtm, ndom, forest.mask);
+    debugLog(`Detected ${treeDetections.length} trees`);
 
+    debugLog("Writing local stash");
     await writeView({
       key,
       fineDtm,
@@ -199,7 +226,7 @@ async function loadTerrain() {
   }
 }
 
-const panel = mountPanel(document.getElementById("panel"), state, {
+const panel = mountPanel(document.getElementById("panel-body"), state, {
   onCamera: (mode) => viewer.setCameraMode(mode),
   onPick: () => {
     openLocationPicker({
@@ -238,3 +265,5 @@ panelToggle.addEventListener("click", () => {
   panelToggle.setAttribute("aria-pressed", hidden ? "true" : "false");
   panelToggle.textContent = hidden ? "Panel on" : "Panel off";
 });
+
+watchDebugHash(viewer);

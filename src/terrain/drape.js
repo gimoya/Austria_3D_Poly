@@ -23,8 +23,8 @@ export function orthoColors(hf, ortho) {
   for (let j = 0; j < hf.ny; j++) {
     for (let i = 0; i < hf.nx; i++) {
       const idx = j * hf.nx + i;
-      const x = -hf.sizeM / 2 + i * hf.cellM;
-      const z = -hf.sizeM / 2 + j * hf.cellM;
+      const x = -((hf.nx - 1) * hf.cellM) / 2 + i * hf.cellM;
+      const z = -((hf.ny - 1) * hf.cellM) / 2 + j * hf.cellM;
       const [r, g, b] = ortho.sample(x, z);
       const shade = 0.55 + 0.45 * hillshadeAt(hf, i, j);
       colors[idx * 3] = r * shade;

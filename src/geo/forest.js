@@ -1,4 +1,5 @@
 import { wgs84ToLaea } from "./bev.js";
+import { extentX, extentZ } from "../terrain/heightfield.js";
 
 const WFS =
   "https://haleconnect.com/ows/services/org.1037.63590ee1-ed40-4c0d-b3ab-50e60af80522_wfs";
@@ -53,9 +54,9 @@ function pointInPolygon(x, y, polygon) {
 export async function loadForestMask(hf, onProgress = () => {}) {
   onProgress("Loading BFW forest mask…");
   const minX = hf.originEast;
-  const maxX = hf.originEast + hf.sizeM;
+  const maxX = hf.originEast + extentX(hf);
   const maxY = hf.originNorth;
-  const minY = hf.originNorth - hf.sizeM;
+  const minY = hf.originNorth - extentZ(hf);
   const url =
     `${WFS}?SERVICE=WFS&VERSION=2.0.0&REQUEST=GetFeature` +
     `&typeNames=elu:ExistingLandUseObject` +

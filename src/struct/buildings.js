@@ -4,7 +4,7 @@ import {
   openRing,
   shapeFromPolygon,
 } from "../geom/polygon.js";
-import { sampleHeight } from "../terrain/heightfield.js";
+import { extentX, extentZ, sampleHeight } from "../terrain/heightfield.js";
 
 function centroid(ring) {
   const pts = openRing(ring);
@@ -235,14 +235,15 @@ function gableEndFaces(pts, eavesM, maxM, obb) {
 export function buildBuildings(hf, buildings, ortho) {
   const group = new THREE.Group();
   group.name = "buildings";
-  const half = hf.sizeM / 2;
+  const halfX = extentX(hf) / 2;
+  const halfZ = extentZ(hf) / 2;
 
   for (const building of buildings) {
     for (const rings of building.polygons) {
       if (!rings.length || rings[0].length < 4) {
         throw new Error(`Building ${building.id} has a degenerate ring.`);
       }
-      const clipped = clipPolygonToTerrain(rings, half);
+      const clipped = clipPolygonToTerrain(rings, halfX, halfZ);
       if (!clipped) continue;
       const { shape, outer } = shapeFromPolygon(clipped);
       const mid = centroid(outer);

@@ -107,8 +107,8 @@ function buildSidewallGeometry(hf) {
     const start = positions.length / 3;
     for (let k = 0; k < pts.length; k++) {
       const { i, j } = pts[k];
-      const x = -hf.sizeM / 2 + i * hf.cellM;
-      const z = -hf.sizeM / 2 + j * hf.cellM;
+      const x = -((hf.nx - 1) * hf.cellM) / 2 + i * hf.cellM;
+      const z = -((hf.ny - 1) * hf.cellM) / 2 + j * hf.cellM;
       const topY = hf.heights[j * hf.nx + i] - hf.zmin;
       const u = (k * hf.cellM) / TEXTURE_TILE_M;
       const soilY = Math.max(baseY, topY - TEXTURE_DEPTH_M);
