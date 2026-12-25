@@ -10,7 +10,7 @@ export function mountPanel(root, state, handlers) {
       <h2>Terrain</h2>
       <p class="site">${state.lat.toFixed(6)} °N, ${state.lon.toFixed(6)} °E</p>
       <button id="pick">Pick location</button>
-      <label>Extent m <input id="sizeM" type="number" step="50" value="${state.sizeM}" /></label>
+      <label>Extent m <input id="sizeM" type="number" min="50" max="2000" step="50" value="${state.sizeM}" /></label>
       <label>Resolution m <input id="cellM" type="number" min="1" max="10" step="1" value="${state.cellM}" /></label>
       <label>Steepness ° <input id="slopeDeg" type="number" min="0" max="90" step="1" value="${state.slopeDeg}" /></label>
       <label>Trees <input id="showTrees" type="checkbox" ${state.showTrees ? "checked" : ""} /></label>

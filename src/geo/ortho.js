@@ -31,7 +31,10 @@ export async function loadOrtho(hf, onProgress = () => {}) {
   const ctx = canvas.getContext("2d", { willReadFrequently: true });
   ctx.drawImage(bitmap, 0, 0);
   const image = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  return orthoFromImage(hf, image);
+}
 
+export function orthoFromImage(hf, image) {
   function sample(x, z) {
     const u = ((x + hf.sizeM / 2) / hf.sizeM) * (image.width - 1);
     const v = ((z + hf.sizeM / 2) / hf.sizeM) * (image.height - 1);
@@ -57,5 +60,5 @@ export async function loadOrtho(hf, onProgress = () => {}) {
     ];
   }
 
-  return { sample };
+  return { sample, image };
 }
