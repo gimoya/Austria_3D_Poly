@@ -1,5 +1,6 @@
 import { wgs84ToLaea } from "./bev.js";
 import { extentX, extentZ } from "../terrain/heightfield.js";
+import { debugLog } from "../ui/debug.js";
 
 const WFS =
   "https://haleconnect.com/ows/services/org.1037.63590ee1-ed40-4c0d-b3ab-50e60af80522_wfs";
@@ -70,11 +71,17 @@ export async function loadForestMask(hf, onProgress = () => {}) {
     throw new Error(`Forest WFS failed (${res.status}).`);
   }
   const geojson = await res.json();
+  debugLog(
+    `Forest WFS  features ${geojson.features.length}  bbox E ${minX.toFixed(0)}–${maxX.toFixed(0)} N ${minY.toFixed(0)}–${maxY.toFixed(0)}`,
+  );
   const polygons = [];
+  let forestry = 0;
   for (const feature of geojson.features) {
     if (!isForestry(feature)) continue;
+    forestry++;
     polygons.push(...polygonsFromGeometry(feature.geometry));
   }
+  debugLog(`Forest polygons  forestry features ${forestry}  polygons ${polygons.length}`);
 
   const mask = new Uint8Array(hf.nx * hf.ny);
   for (let j = 0; j < hf.ny; j++) {
@@ -91,6 +98,10 @@ export async function loadForestMask(hf, onProgress = () => {}) {
       mask[j * hf.nx + i] = hit;
     }
   }
+
+  let forestCells = 0;
+  for (let i = 0; i < mask.length; i++) forestCells += mask[i];
+  debugLog(`Forest mask  ${forestCells}/${mask.length} cells`);
 
   return { mask };
 }

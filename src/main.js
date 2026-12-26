@@ -26,8 +26,14 @@ import { buildWater } from "./struct/water.js";
 import { createViewer } from "./scene/viewer.js";
 import { mountPanel } from "./ui/panel.js";
 import { openLocationPicker } from "./ui/picker.js";
-import { readView, viewKey, writeView } from "./geo/stash.js";
-import { debugLog, watchDebugHash } from "./ui/debug.js";
+import {
+  readView,
+  viewHasTerrain,
+  viewIsComplete,
+  viewKey,
+  writeView,
+} from "./geo/stash.js";
+import { debugLog, debugTimed, watchDebugHash } from "./ui/debug.js";
 
 const statusEl = document.getElementById("status");
 const canvas = document.getElementById("view");
@@ -37,7 +43,6 @@ const state = {
   lat: 47.245083,
   lon: 11.418067,
   sizeM: 500,
-  cellM: 1,
   slopeDeg: 50,
   showTrees: true,
   showBuildings: true,
@@ -114,27 +119,34 @@ function applyLoadedView({
   disposeObject(waterMesh);
   disposeObject(scenery);
 
-  debugLog("Building terrain mesh");
+  const terrainDone = debugTimed("Building terrain mesh");
   terrainMesh = new THREE.Mesh(
     buildTerrainGeometry(natural, orthoColors(natural, ortho)),
     createTerrainMaterial(state.slopeDeg),
   );
   terrainMesh.receiveShadow = true;
   viewer.root.add(terrainMesh);
+  terrainDone(
+    `${natural.nx}×${natural.ny}  ${extentX(natural)}×${extentZ(natural)} m  z ${natural.zmin.toFixed(1)}–${natural.zmax.toFixed(1)}`,
+  );
 
-  debugLog("Building sidewalls");
+  const sidewallDone = debugTimed("Building sidewalls");
   sidewallMesh = buildSidewallMesh(natural);
   viewer.root.add(sidewallMesh);
+  sidewallDone();
 
-  debugLog(`Building water mesh (${waters.length})`);
+  const waterDone = debugTimed(`Building water mesh (${waters.length})`);
   waterMesh = buildWater(natural, waters);
   viewer.root.add(waterMesh);
+  waterDone(`planes ${waterMesh.children.length}`);
 
   scenery = new THREE.Group();
-  debugLog(`Building trees (${treeDetections.length})`);
+  const treesDone = debugTimed(`Building trees (${treeDetections.length})`);
   scenery.add(buildTrees(natural, treeDetections));
-  debugLog(`Building buildings (${buildings.length})`);
+  treesDone();
+  const buildingsDone = debugTimed(`Building buildings (${buildings.length})`);
   scenery.add(buildBuildings(natural, buildings, ortho));
+  buildingsDone();
   viewer.root.add(scenery);
   applySceneryVisibility();
 
@@ -154,24 +166,21 @@ function applyLoadedView({
 }
 
 async function loadTerrain() {
-  setStatus(`Loading BEV ${state.cellM} m terrain…`);
+  const loadDone = debugTimed("Load terrain");
+  setStatus("Loading BEV 1 m terrain…");
   try {
-    if (!Number.isInteger(state.cellM) || state.cellM < 1 || state.cellM > 10) {
-      throw new Error("Resolution must be an integer from 1 to 10 m.");
-    }
     if (!EXTENTS_M.includes(state.sizeM)) {
       throw new Error("Extent must be 500, 1000, 1500 or 2000 m.");
     }
-    if (state.sizeM % state.cellM !== 0) {
-      throw new Error("Extent must be divisible by resolution.");
-    }
 
     const key = viewKey(state);
+    debugLog(
+      `Load  lat ${state.lat.toFixed(6)} lon ${state.lon.toFixed(6)}  extent ${state.sizeM} m  key ${key}`,
+    );
     setStatus("Checking local stash…");
     const stashed = await readView(key);
-    if (stashed) {
-      debugLog(`Stash hit ${key}`);
-      const natural = stashed.natural ?? stashed.fineDtm;
+    if (viewIsComplete(stashed)) {
+      const natural = stashed.fineDtm;
       const image = new ImageData(
         stashed.orthoImage.data,
         stashed.orthoImage.width,
@@ -184,44 +193,75 @@ async function loadTerrain() {
         waters: stashed.waters,
         treeDetections: stashed.treeDetections,
       });
+      loadDone("stash complete");
       return;
     }
-    debugLog(`Stash miss ${key}`);
 
-    const loadOpts = {
-      lat: state.lat,
-      lon: state.lon,
-      sizeM: state.sizeM,
-      onProgress: setStatus,
-    };
-    const fineDtmRaw = await loadBevHeightfield({ ...loadOpts, cellM: 1 });
-    const fineDsmRaw = await loadBevSurfacefield({ ...loadOpts, cellM: 1 });
-    const bounds = dtmCoverageBounds(fineDtmRaw);
-    const fineDtm = cropHeightfield(fineDtmRaw, bounds);
-    const fineDsm = cropHeightfield(fineDsmRaw, bounds);
-    const natural =
-      state.cellM === 1
-        ? fineDtm
-        : cropHeightfield(
-            await loadBevHeightfield({ ...loadOpts, cellM: state.cellM }),
-            bounds,
-          );
+    let fineDtm;
+    let fineDsm;
+    if (viewHasTerrain(stashed)) {
+      fineDtm = stashed.fineDtm;
+      fineDsm = stashed.fineDsm;
+      debugLog(
+        `Reuse stashed DTM/DSM  ${fineDtm.nx}×${fineDtm.ny}  z ${fineDtm.zmin.toFixed(1)}–${fineDtm.zmax.toFixed(1)}`,
+      );
+    } else {
+      const loadOpts = {
+        lat: state.lat,
+        lon: state.lon,
+        sizeM: state.sizeM,
+        cellM: 1,
+        onProgress: setStatus,
+      };
+      const dtmDone = debugTimed("Load BEV DTM 1 m");
+      const fineDtmRaw = await loadBevHeightfield(loadOpts);
+      dtmDone();
+      const dsmDone = debugTimed("Load BEV DSM 1 m");
+      const fineDsmRaw = await loadBevSurfacefield(loadOpts);
+      dsmDone();
+      const cropDone = debugTimed("Crop DTM/DSM to coverage");
+      const bounds = dtmCoverageBounds(fineDtmRaw);
+      debugLog(
+        `Coverage bounds  E ${bounds.minEast.toFixed(1)}–${bounds.maxEast.toFixed(1)}  N ${bounds.minNorth.toFixed(1)}–${bounds.maxNorth.toFixed(1)}`,
+      );
+      fineDtm = cropHeightfield(fineDtmRaw, bounds);
+      fineDsm = cropHeightfield(fineDsmRaw, bounds);
+      cropDone();
+      const stashDone = debugTimed("Stash DTM/DSM");
+      await writeView({
+        key,
+        fineDtm,
+        fineDsm,
+        natural: null,
+      });
+      stashDone();
+    }
+
+    const forestDone = debugTimed("Load forest mask");
     const forest = await loadForestMask(fineDtm, setStatus);
-    const ortho = await loadOrtho(natural, setStatus);
-    const buildings = await loadBuildings(natural, setStatus);
-    const waters = await loadWaterPolygons(natural, setStatus);
-    debugLog("Building nDOM");
+    forestDone();
+    const orthoDone = debugTimed("Load orthophoto");
+    const ortho = await loadOrtho(fineDtm, setStatus);
+    orthoDone();
+    const buildingsDone = debugTimed("Load buildings");
+    const buildings = await loadBuildings(fineDtm, setStatus);
+    buildingsDone(`${buildings.length}`);
+    const watersDone = debugTimed("Load water");
+    const waters = await loadWaterPolygons(fineDtm, setStatus);
+    watersDone(`${waters.length}`);
+    const ndomDone = debugTimed("Building nDOM");
     const ndom = buildNdom(fineDtm, fineDsm);
-    debugLog("Detecting trees");
+    ndomDone();
+    const detectDone = debugTimed("Detecting trees");
     const treeDetections = detectTrees(fineDtm, ndom, forest.mask);
-    debugLog(`Detected ${treeDetections.length} trees`);
+    detectDone(`${treeDetections.length}`);
 
-    debugLog("Writing local stash");
+    const fullStashDone = debugTimed("Stash complete view");
     await writeView({
       key,
       fineDtm,
       fineDsm,
-      natural: state.cellM === 1 ? null : natural,
+      natural: null,
       forestMask: forest.mask,
       orthoImage: {
         width: ortho.image.width,
@@ -232,16 +272,19 @@ async function loadTerrain() {
       waters,
       treeDetections,
     });
+    fullStashDone();
 
     applyLoadedView({
-      natural,
+      natural: fineDtm,
       ortho,
       buildings,
       waters,
       treeDetections,
     });
+    loadDone("fresh");
   } catch (err) {
     console.error(err);
+    debugLog(`Load failed  ${err.message || err}`);
     setStatus(err.stack || err.message || "Load failed");
   }
 }

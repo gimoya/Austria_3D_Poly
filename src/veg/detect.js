@@ -1,3 +1,5 @@
+import { debugLog } from "../ui/debug.js";
+
 function idx(hf, i, j) {
   return j * hf.nx + i;
 }
@@ -25,6 +27,13 @@ export function buildNdom(dtm, dsm) {
       smooth[idx(dtm, i, j)] = sum / n;
     }
   }
+  let maxH = 0;
+  let over = 0;
+  for (let i = 0; i < smooth.length; i++) {
+    if (smooth[i] > maxH) maxH = smooth[i];
+    if (smooth[i] >= 2.5) over++;
+  }
+  debugLog(`nDOM  max ${maxH.toFixed(2)} m  cells ≥2.5 m ${over}/${smooth.length}`);
   return smooth;
 }
 
@@ -85,5 +94,16 @@ export function detectTrees(hf, ndom, forestMask) {
       });
     }
   }
+  const counts = { shrub: 0, evergreen: 0, deciduous: 0 };
+  let minH = Infinity;
+  let maxH = -Infinity;
+  for (const tree of trees) {
+    counts[tree.kind]++;
+    if (tree.heightM < minH) minH = tree.heightM;
+    if (tree.heightM > maxH) maxH = tree.heightM;
+  }
+  debugLog(
+    `Detect  ${trees.length}  shrub ${counts.shrub}  evergreen ${counts.evergreen}  deciduous ${counts.deciduous}  h ${trees.length ? `${minH.toFixed(2)}-${maxH.toFixed(2)}` : "none"} m`,
+  );
   return trees;
 }

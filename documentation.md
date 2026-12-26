@@ -73,17 +73,18 @@ Toggle `#panel-toggle`: shows/hides `#panel`. Label is `Panel on` / `Panel off`.
 | Orbit / Isometric / Top | — | Immediate. Calls `viewer.setCameraMode`, then `keepStartCameraAboveTerrain` |
 | Pick location | `lat`, `lon` | Updates coords only. Does **not** load |
 | Extent 500/1000/1500/2000 | `sizeM` | On **Load terrain** |
-| Resolution m, integer 1–10 | `cellM` | On **Load terrain** |
 | Steepness ° 0–90 | `slopeDeg` | Immediate shader uniform if a mesh is loaded |
 | Trees checkbox | `showTrees` | Immediate `trees.visible` |
 | Buildings checkbox | `showBuildings` | Immediate `buildings.visible` |
-| Load terrain | reads extent + resolution from the form | Full load / stash rebuild |
+| Load terrain | reads extent from the form | Full load / stash rebuild |
+
+Terrain is always 1 m. There is no resolution control.
 
 Defaults in `main.js`:
 
 ```text
 lat 47.245083, lon 11.418067
-sizeM 500, cellM 1, slopeDeg 50
+sizeM 500, slopeDeg 50
 showTrees true, showBuildings true
 ```
 
@@ -91,9 +92,7 @@ The app does **not** auto-load on start. Status text lives in `#status` and auto
 
 Load validation:
 
-- `cellM` integer in `[1, 10]`
 - `sizeM` in `EXTENTS_M`
-- `sizeM % cellM === 0`
 
 ### Location picker (`src/ui/picker.js`)
 
@@ -138,24 +137,29 @@ Shadow camera ±220 m is smaller than a 2000 m tile. Distant trees/buildings can
 
 ### Debug
 
-`#debug` shows `#debug-log` and adds `#app.debug` (split layout). `debugLog` records load steps. Status strings are logged with trailing ` NN%` stripped so progress ticks do not flood the log. Hash changes toggle the layout live.
+`#debug` shows `#debug-log` and adds `#app.debug` (split layout). `debugLog` records load steps. `debugTimed` logs a start line and a done line with elapsed milliseconds. Status strings are logged with trailing ` NN%` stripped so progress ticks do not flood the log. Hash changes toggle the layout live.
+
+Debug lines include: load key, stash read/write/evict, BEV tile ids and window sizes, hole counts, grid z range, coverage trim, crop size, forest feature/mask counts, ortho size, building/water RTree ids, nDOM stats, detection counts by kind, and mesh build times.
 
 ## Load workflow (`loadTerrain` in `src/main.js`)
 
 ```text
-validate sizeM / cellM
-viewKey = hitE,hitN,sizeM,cellM
+validate sizeM
+viewKey = hitE,hitN,sizeM,1
 read IndexedDB stash
-  HIT  → rebuild meshes from stashed rasters / detections / vectors
-  MISS → fetch everything, detect trees, write stash
+  COMPLETE HIT     → rebuild meshes from stashed rasters / detections / vectors
+  DTM/DSM HIT      → skip TIFF fetch, continue from forest
+  MISS             → load DTM/DSM, crop, stash heightfields, then the rest
 applyLoadedView
 ```
 
 ### Stash hit vs miss
 
-A stash hit **does not** re-run forest WFS, ortho WMS, DLM queries, nDOM, or detection. Tree kind/height changes in `detect.js` stay invisible until the stash key misses.
+A complete stash hit **does not** re-run forest WFS, ortho WMS, DLM queries, nDOM, or detection. Tree kind/height changes in `detect.js` stay invisible until the stash key misses or the record is incomplete.
 
-To force redetect: change location to another 500 m cell, change extent or resolution, or delete the IndexedDB database `austria-3d-poly`.
+A DTM/DSM-only hit reuses the cropped 1 m heightfields and continues with forest, ortho, buildings, water, and detection.
+
+To force redetect: change location to another 500 m cell, change extent, or delete the IndexedDB database `austria-3d-poly`.
 
 Stash stores **detections and source data**, not Three.js meshes. Mesh tweaks in `trees.js`, `sidewalls.js`, `water.js`, `buildings.js`, materials, etc. apply on the next Load even on a stash hit, because `applyLoadedView` rebuilds meshes every time.
 
@@ -164,17 +168,16 @@ Stash stores **detections and source data**, not Three.js meshes. Mesh tweaks in
 1. `loadBevHeightfield` DTM at **1 m**
 2. `loadBevSurfacefield` DSM at **1 m**
 3. `dtmCoverageBounds(fineDtm)` then crop DTM and DSM
-4. If `cellM !== 1`, load DTM again at `cellM` and crop to the same bounds → `natural`
-5. If `cellM === 1`, `natural` is the cropped 1 m DTM
-6. `loadForestMask(fineDtm)` — always 1 m
-7. `loadOrtho(natural)` — matches display resolution
-8. `loadBuildings(natural)`
-9. `loadWaterPolygons(natural)`
-10. `buildNdom(fineDtm, fineDsm)` + `detectTrees(fineDtm, ndom, forest.mask)`
-11. `writeView(...)`
-12. `applyLoadedView`
+4. **`writeView` of `fineDtm` + `fineDsm` immediately**
+5. `loadForestMask(fineDtm)`
+6. `loadOrtho(fineDtm)`
+7. `loadBuildings(fineDtm)`
+8. `loadWaterPolygons(fineDtm)`
+9. `buildNdom(fineDtm, fineDsm)` + `detectTrees(fineDtm, ndom, forest.mask)`
+10. `writeView` of the complete record
+11. `applyLoadedView`
 
-Tree detection always uses the 1 m DTM/DSM pair, even when the displayed terrain is coarser.
+Display terrain, trees, buildings, and water all use the cropped 1 m DTM.
 
 ### `applyLoadedView`
 
@@ -280,7 +283,7 @@ FORMAT=image/jpeg
 
 WMS 1.3.0 + EPSG:3035 bbox order is `minNorth,minEast,maxNorth,maxEast`.
 
-The JPEG is always 1024×1024 for the whole tile, independent of `cellM` and `sizeM`. `ortho.sample(x, z)` bilinear-reads that image in local XZ.
+The JPEG is always 1024×1024 for the whole tile, independent of `sizeM`. `ortho.sample(x, z)` bilinear-reads that image in local XZ.
 
 ## DLM GeoPackages (`src/geo/gpkg.js`, `gpkgWorker.js`)
 
@@ -489,12 +492,12 @@ MAX_BYTES  150 MiB
 Key:
 
 ```text
-`${hitE},${hitN},${sizeM},${cellM}`
+`${hitE},${hitN},${sizeM},1`
 ```
 
-Example for the default site, 500 m, 1 m: `4428000,2682000,500,1`.
+Example for the default site, 500 m: `4428000,2682000,500,1`.
 
-Record fields: `key`, `savedAt`, `bytes`, `fineDtm`, `fineDsm`, `natural` (null when `cellM === 1`), `forestMask`, `orthoImage`, `buildings`, `waters`, `treeDetections`.
+After crop, the record may contain only `fineDtm` and `fineDsm`. A complete record also has `forestMask`, `orthoImage`, `buildings`, `waters`, `treeDetections`. `natural` is stored as `null`.
 
 Eviction: oldest `savedAt` first, until `total + incoming ≤ 150 MiB`. Typed arrays are revived on read.
 
@@ -546,7 +549,7 @@ Use this when changing behaviour. After data-side detection changes, bust the st
 
 | Wanted change | Where |
 | --- | --- |
-| Default place / extent / resolution / slope | `state` in `src/main.js` |
+| Default place / extent / slope | `state` in `src/main.js` |
 | Allowed extents or 500 m snap | `GRID_M`, `EXTENTS_M`, `bevExtent` in `src/geo/bev.js` |
 | ALS dataset date | `DATASET` in `src/geo/bev.js` |
 | DLM dataset date / tables / water codes | `src/geo/buildings.js`, `src/geo/water.js` |
@@ -568,7 +571,7 @@ Use this when changing behaviour. After data-side detection changes, bust the st
 - Camera lift throws if the start camera XZ is not on the terrain mesh.
 - Building median height missing throws and aborts the whole load.
 - Forest WFS `count=1000` can under-mask large extents.
-- Stash hits freeze detections. Mesh code changes still show up.
-- Coarse `cellM` still detects trees on 1 m nDOM, then plants them on the coarse `natural` surface.
+- Complete stash hits freeze detections. Mesh code changes still show up.
+- After the early DTM/DSM stash, a later load failure leaves a partial record. The next Load reuses those heightfields and retries forest onward.
 - Water is a single median plane per polygon.
 - Shadow frustum ±220 m does not cover 1500/2000 m tiles.

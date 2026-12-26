@@ -23,6 +23,15 @@ export function debugLog(message) {
   logEl.scrollTop = logEl.scrollHeight;
 }
 
+export function debugTimed(label) {
+  const t0 = performance.now();
+  debugLog(`${label}…`);
+  return (extra = "") => {
+    const ms = (performance.now() - t0).toFixed(0);
+    debugLog(`${label}  ${ms} ms${extra ? `  ${extra}` : ""}`);
+  };
+}
+
 export function applyDebugLayout(viewer) {
   const on = isDebugMode();
   document.getElementById("app").classList.toggle("debug", on);

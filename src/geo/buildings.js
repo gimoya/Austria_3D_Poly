@@ -7,6 +7,7 @@ import {
   rowsFromExec,
   withGpkgProgress,
 } from "./gpkg.js";
+import { debugLog } from "../ui/debug.js";
 
 const GPKG_URL =
   "https://data.bev.gv.at/download/DLM/DLM_20260323/DLM_8000_BAUWERK_20260323.gpkg";
@@ -28,6 +29,7 @@ export async function loadBuildings(hf, onProgress = () => {}) {
       "rtree_BWK_8100_BAUWERK_F_geom_node",
       gkBounds(hf),
     );
+    debugLog(`Buildings RTree  ids ${ids.length}`);
     if (!ids.length) return [];
     const placeholders = ids.map(() => "?").join(",");
     const result = await db.exec(
@@ -55,6 +57,7 @@ export async function loadBuildings(hf, onProgress = () => {}) {
       }
       buildings.push({ id: row.id, heightM, maxM, polygons });
     }
+    debugLog(`Buildings kept  ${buildings.length}`);
     return buildings;
   });
 }

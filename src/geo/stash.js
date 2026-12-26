@@ -1,12 +1,29 @@
 import { hitCell } from "./bev.js";
+import { debugLog } from "../ui/debug.js";
 
 const DB_NAME = "austria-3d-poly";
 const STORE = "views";
 const MAX_BYTES = 150 * 1024 * 1024;
+const CELL_M = 1;
 
-export function viewKey({ lat, lon, sizeM, cellM }) {
+export function viewKey({ lat, lon, sizeM }) {
   const { hitE, hitN } = hitCell(lat, lon);
-  return `${hitE},${hitN},${sizeM},${cellM}`;
+  return `${hitE},${hitN},${sizeM},${CELL_M}`;
+}
+
+export function viewHasTerrain(record) {
+  return Boolean(record?.fineDtm && record?.fineDsm);
+}
+
+export function viewIsComplete(record) {
+  return Boolean(
+    viewHasTerrain(record) &&
+      record.forestMask &&
+      record.orthoImage &&
+      Array.isArray(record.buildings) &&
+      Array.isArray(record.waters) &&
+      Array.isArray(record.treeDetections),
+  );
 }
 
 function openDb() {
@@ -38,24 +55,29 @@ function reviveHeightfield(hf) {
 }
 
 function reviveView(record) {
-  return {
+  const view = {
     ...record,
     fineDtm: reviveHeightfield(record.fineDtm),
     fineDsm: reviveHeightfield(record.fineDsm),
     natural: record.natural ? reviveHeightfield(record.natural) : null,
-    forestMask:
+  };
+  if (record.forestMask) {
+    view.forestMask =
       record.forestMask instanceof Uint8Array
         ? record.forestMask
-        : new Uint8Array(record.forestMask),
-    orthoImage: {
+        : new Uint8Array(record.forestMask);
+  }
+  if (record.orthoImage) {
+    view.orthoImage = {
       width: record.orthoImage.width,
       height: record.orthoImage.height,
       data:
         record.orthoImage.data instanceof Uint8ClampedArray
           ? record.orthoImage.data
           : new Uint8ClampedArray(record.orthoImage.data),
-    },
-  };
+    };
+  }
+  return view;
 }
 
 function payloadBytes(record) {
@@ -63,11 +85,11 @@ function payloadBytes(record) {
   bytes += record.fineDtm.heights.byteLength;
   bytes += record.fineDsm.heights.byteLength;
   if (record.natural) bytes += record.natural.heights.byteLength;
-  bytes += record.forestMask.byteLength;
-  bytes += record.orthoImage.data.byteLength;
-  bytes += JSON.stringify(record.buildings).length;
-  bytes += JSON.stringify(record.waters).length;
-  bytes += JSON.stringify(record.treeDetections).length;
+  if (record.forestMask) bytes += record.forestMask.byteLength;
+  if (record.orthoImage) bytes += record.orthoImage.data.byteLength;
+  if (record.buildings) bytes += JSON.stringify(record.buildings).length;
+  if (record.waters) bytes += JSON.stringify(record.waters).length;
+  if (record.treeDetections) bytes += JSON.stringify(record.treeDetections).length;
   return bytes;
 }
 
@@ -76,8 +98,15 @@ export async function readView(key) {
   try {
     const tx = db.transaction(STORE, "readonly");
     const record = await requestToPromise(tx.objectStore(STORE).get(key));
-    if (!record) return null;
-    return reviveView(record);
+    if (!record) {
+      debugLog(`Stash read miss  ${key}`);
+      return null;
+    }
+    const view = reviveView(record);
+    debugLog(
+      `Stash read hit  ${key}  ${record.bytes} B  ${viewIsComplete(view) ? "complete" : "DTM/DSM only"}`,
+    );
+    return view;
   } finally {
     db.close();
   }
@@ -94,6 +123,7 @@ async function evictIfNeeded(db, incomingKey, incomingBytes) {
   total += incomingBytes;
   for (const record of records) {
     if (total <= MAX_BYTES) break;
+    debugLog(`Stash evict  ${record.key}  ${record.bytes} B`);
     store.delete(record.key);
     total -= record.bytes;
   }
@@ -114,6 +144,9 @@ export async function writeView(record) {
     await evictIfNeeded(db, stored.key, stored.bytes);
     const tx = db.transaction(STORE, "readwrite");
     await requestToPromise(tx.objectStore(STORE).put(stored));
+    debugLog(
+      `Stash write  ${stored.key}  ${stored.bytes} B  ${viewIsComplete(stored) ? "complete" : "DTM/DSM"}`,
+    );
   } finally {
     db.close();
   }

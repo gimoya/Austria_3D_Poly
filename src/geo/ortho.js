@@ -1,4 +1,5 @@
 import { extentX, extentZ } from "../terrain/heightfield.js";
+import { debugLog } from "../ui/debug.js";
 
 const WMS = "https://kataster.bev.gv.at/ortho/ows";
 
@@ -33,6 +34,9 @@ export async function loadOrtho(hf, onProgress = () => {}) {
   const ctx = canvas.getContext("2d", { willReadFrequently: true });
   ctx.drawImage(bitmap, 0, 0);
   const image = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  debugLog(
+    `Ortho WMS  ${image.width}×${image.height}  bbox E ${minX.toFixed(0)}–${maxX.toFixed(0)} N ${minY.toFixed(0)}–${maxY.toFixed(0)}`,
+  );
   return orthoFromImage(hf, image);
 }
 
