@@ -14,7 +14,7 @@ export function openGpkg(url) {
         config: {
           serverMode: "full",
           url,
-          requestChunkSize: 4096,
+          requestChunkSize: 65536,
         },
       },
     ],
@@ -151,45 +151,57 @@ function overlaps(cell, bounds) {
   );
 }
 
-async function loadRtreeNode(db, nodeTable, nodeno) {
-  const rows = rowsFromExec(
-    await db.exec(`SELECT data FROM ${nodeTable} WHERE nodeno = ?`, [nodeno]),
-  );
-  if (rows.length !== 1) {
-    throw new Error(`RTree node ${nodeno} is missing.`);
-  }
-  return asBytes(rows[0].data);
-}
-
-async function collectRtreeIds(db, nodeTable, nodeno, depth, bounds, ids) {
-  const bytes = await loadRtreeNode(db, nodeTable, nodeno);
+function parseRtreeNode(bytes) {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const ncell = view.getUint16(2, false);
+  const cells = [];
   for (let i = 0; i < ncell; i++) {
     const offset = 4 + i * 24;
-    const cell = {
+    cells.push({
       id: Number(view.getBigInt64(offset, false)),
       minX: view.getFloat32(offset + 8, false),
       maxX: view.getFloat32(offset + 12, false),
       minY: view.getFloat32(offset + 16, false),
       maxY: view.getFloat32(offset + 20, false),
-    };
-    if (!overlaps(cell, bounds)) continue;
-    if (depth === 0) ids.push(cell.id);
-    else {
-      await collectRtreeIds(db, nodeTable, cell.id, depth - 1, bounds, ids);
-    }
+    });
   }
+  return cells;
+}
+
+async function loadRtreeNodes(db, nodeTable, nodenos) {
+  const placeholders = nodenos.map(() => "?").join(",");
+  const rows = rowsFromExec(
+    await db.exec(
+      `SELECT nodeno, data FROM ${nodeTable} WHERE nodeno IN (${placeholders})`,
+      nodenos,
+    ),
+  );
+  if (rows.length !== nodenos.length) {
+    throw new Error(`RTree nodes missing in ${nodeTable}.`);
+  }
+  return rows.map((row) => asBytes(row.data));
 }
 
 export async function queryRtreeIds(db, nodeTable, bounds) {
-  const root = await loadRtreeNode(db, nodeTable, 1);
-  const depth = new DataView(
-    root.buffer,
-    root.byteOffset,
-    root.byteLength,
+  let nodes = await loadRtreeNodes(db, nodeTable, [1]);
+  let depth = new DataView(
+    nodes[0].buffer,
+    nodes[0].byteOffset,
+    nodes[0].byteLength,
   ).getUint16(0, false);
   const ids = [];
-  await collectRtreeIds(db, nodeTable, 1, depth, bounds, ids);
-  return ids;
+  while (true) {
+    const next = [];
+    for (const bytes of nodes) {
+      for (const cell of parseRtreeNode(bytes)) {
+        if (!overlaps(cell, bounds)) continue;
+        if (depth === 0) ids.push(cell.id);
+        else next.push(cell.id);
+      }
+    }
+    if (depth === 0) return ids;
+    depth--;
+    if (!next.length) return ids;
+    nodes = await loadRtreeNodes(db, nodeTable, next);
+  }
 }

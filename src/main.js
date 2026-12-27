@@ -334,31 +334,35 @@ async function loadTerrain() {
       stashDone();
     }
 
-    await setLoading("forest");
+    await setLoading("sources");
     debugBreak();
     const forestDone = debugTimed("Forest");
-    const forest = await loadForestMask(fineDtm);
-    forestDone();
-    await setLoading("ortho");
-    debugBreak();
     const orthoDone = debugTimed("Ortho");
-    const ortho = await loadOrtho(fineDtm);
-    orthoDone();
-    await setLoading("buildings");
-    debugBreak();
     const buildingsDone = debugTimed("Buildings");
-    const buildings = await loadBuildings(fineDtm);
-    buildingsDone();
-    await setLoading("water");
-    debugBreak();
     const watersDone = debugTimed("Water");
-    const waters = await loadWaterPolygons(fineDtm);
-    watersDone();
-    await setLoading("nDOM");
-    debugBreak();
     const ndomDone = debugTimed("nDOM");
-    const ndom = await buildNdom(fineDtm, fineDsm);
-    ndomDone();
+    const [forest, ortho, buildings, waters, ndom] = await Promise.all([
+      loadForestMask(fineDtm).then((value) => {
+        forestDone();
+        return value;
+      }),
+      loadOrtho(fineDtm).then((value) => {
+        orthoDone();
+        return value;
+      }),
+      loadBuildings(fineDtm).then((value) => {
+        buildingsDone();
+        return value;
+      }),
+      loadWaterPolygons(fineDtm).then((value) => {
+        watersDone();
+        return value;
+      }),
+      buildNdom(fineDtm, fineDsm).then((value) => {
+        ndomDone();
+        return value;
+      }),
+    ]);
     await setLoading("trees");
     debugBreak();
     const detectDone = debugTimed("Detect");

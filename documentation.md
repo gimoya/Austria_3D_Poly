@@ -317,21 +317,21 @@ Viewer constants:
 | Constant | Value |
 | --- | --- |
 | FOV | 55° |
-| near / far | 0.2 / 8000 |
+| near / far | 0.2 / 16000 |
 | fog | `0xd0d0d0`, density `0.0025`, slab Y `0` … cube top, XZ = tile |
 | background | `0x8eacc4` |
 | pixel ratio cap | 2 |
 | max polar angle | `π * 0.49` |
 | sun shadow map | 8192, PCFShadowMap, frustum fitted to the tile |
 | hemisphere | `0xdde7f2` / `0x3d4630`, 0.42 |
-| directional | `0xfff1d0`, 1.75, dist 980, direction from sun time |
-| visible sun | additive glow sprite 420 m, no hard disk, no fog |
+| directional | `0xfff1d0`, 1.75, dist 5000, direction from sun time |
+| visible sun | additive glow sprite 420 m at 980 m, scaled with distance, no hard disk, no fog |
 
 The render loop is `requestAnimationFrame`: write the inverse `root` matrix and the camera position in `root` local space into the fog uniforms, `controls.update()`, `keepCameraAboveTerrain(false)`, then `renderer.render`. Resize updates camera aspect and renderer size from the canvas client box.
 
 After load, `setTerrainBlock` sets the fog slab to the tile: XZ = ±half extent, Y = `0` to the cube top `zmax - zmin + 55`. For each fragment the shader measures the camera→fragment ray length inside that slab and uses `1 - exp(-density * length)`. Zooming out lengthens the path; it does not paint the whole mesh one gray. The Fog checkbox writes `uFogOn`. The shadow frustum is fitted to the same tile. Hemisphere 0.42 keeps the shadows dark. `PCFShadowMap` at 8192 filters the texel edges.
 
-`setSun(time)` places the light and glow on world compass axes: `+X` east, `+Z` south. Morning is south-east at low elevation `(1, 0.42, 1)`. Midday is south on the horizon `(0, 0.18, 1)`. Evening is south-west at low elevation `(-1, 0.42, 1)`. The sun stays at 980 m and ignores fog. The glow sprite fades into the sky with no hard edge.
+`setSun(time)` places the light and glow on world compass axes: `+X` east, `+Z` south. Morning is south-east at low elevation `(1, 0.42, 1)`. Midday is south on the horizon `(0, 0.18, 1)`. Evening is south-west at low elevation `(-1, 0.42, 1)`. The sun stays at 5000 m and ignores fog. The glow sprite fades into the sky with no hard edge. Glow size scales with distance so the disk keeps the same apparent size as the old 980 m / 420 m sprite. Shadow camera far is `sunDist + 4000`.
 
 ### Debug
 
@@ -381,7 +381,7 @@ DTM ──┬── coverage crop ── DSM crop
       └── nDOM(DTM, DSM) + mask ────┴── detections
 ```
 
-Forest, ortho, buildings and water do not depend on each other. The current loader still runs them sequentially, which keeps status text and debug timings simple.
+Forest, ortho, buildings, water and nDOM do not depend on each other. After the cropped DTM/DSM are ready, the loader runs those five jobs with `Promise.all`. Status text is `sources` for that group. Debug still times each job on its own. Detection waits for nDOM and the forest mask.
 
 ### Stash hit vs miss
 
@@ -401,13 +401,10 @@ A complete hit reconstructs ortho with `orthoFromImage(fineDtm, ImageData)`. Bui
 2. `loadBevSurfacefield` DSM at **1 m**
 3. `dtmCoverageBounds(fineDtm)` then crop DTM and DSM
 4. **`writeView` of `fineDtm` + `fineDsm` immediately**
-5. `loadForestMask(fineDtm)`
-6. `loadOrtho(fineDtm)`
-7. `loadBuildings(fineDtm)`
-8. `loadWaterPolygons(fineDtm)`
-9. `buildNdom(fineDtm, fineDsm)` + `detectTrees(fineDtm, ndom, forest.mask)`
-10. `writeView` of the complete record
-11. `applyLoadedView`
+5. In parallel: `loadForestMask`, `loadOrtho`, `loadBuildings`, `loadWaterPolygons`, `buildNdom`
+6. `detectTrees(fineDtm, ndom, forest.mask)`
+7. `writeView` of the complete record
+8. `applyLoadedView`
 
 DTM is loaded before DSM because coverage crop is computed from the DTM. DSM is cropped to the same bounds so nDOM stays aligned. The early stash is intentional: TIFF download is the slow, failure-prone step, and a later WFS/WMS/GPKG error should not force another ALS fetch.
 
@@ -493,22 +490,21 @@ bbox=minX,minY,maxX,maxY,EPSG:3035
 srsName=EPSG:4326
 outputFormat=application/geo+json
 count=1000
+startIndex=0,1000,...
 ```
 
-The bbox is the cropped DTM rectangle in EPSG:3035. The response geometry is requested in WGS84.
+The bbox is the cropped DTM rectangle in EPSG:3035. The response geometry is requested in WGS84. The service `CountDefault` is 1000, so the loader pages with `startIndex` until a page returns fewer than 1000 features.
 
-A feature is forest if `hilucsPresence.HILUCSPresence.orderedList.href` or `specificLandUse.href` contains `forestry` (case-insensitive). Other land-use features in the same bbox are ignored.
+A feature is forest if `hilucsPresence.HILUCSPresence.orderedList.href` or `specificLandUse.href` contains `forestry` (case-insensitive). Other land-use features in the same bbox are ignored. The live BFW Waldkarte currently emits only forestry features.
 
 Method:
 
-1. Fetch GeoJSON.
+1. Fetch every GeoJSON page for the bbox.
 2. Keep forestry features, convert Polygon / MultiPolygon rings from lon/lat to LAEA.
-3. For every 1 m cell centre `(east, north)`, test point-in-polygon against those rings.
+3. For every 1 m row, intersect the cell-centre scanline with every ring edge, sort the hits, and fill even-odd spans onto the cell centres.
 4. Write `1` or `0` into a `Uint8Array` of length `nx*ny`.
 
-Point-in-polygon is even-odd ray casting on the outer ring, then reject if the point is inside a hole. The test is in LAEA metres, same CRS as the DTM cell centres.
-
-`count=1000` is a hard cap. A dense 2000 m tile that returns more land-use features than that will silently miss some polygons.
+The scanline test is in LAEA metres, same CRS as the DTM cell centres. A cell is forest if its centre east lies inside a filled span.
 
 ## Orthophoto (`src/geo/ortho.js`)
 
@@ -546,7 +542,7 @@ Concept: buildings and water are national vector datasets stored as SQLite GeoPa
 Method of open:
 
 1. `openGpkg(url)` wraps the sql.js worker URL.
-2. `createDbWorker` starts `sql.js-httpvfs` with `serverMode: "full"` and `requestChunkSize: 4096`.
+2. `createDbWorker` starts `sql.js-httpvfs` with `serverMode: "full"` and `requestChunkSize: 65536`.
 3. The custom worker (`gpkgWorker.js`) patches `XMLHttpRequest`, throws if a GET range body is empty, then `importScripts` the real sqlite worker.
 4. Buildings and water each keep one `dbPromise` for the page lifetime.
 
@@ -554,8 +550,10 @@ RTree method:
 
 1. Read node 1. Depth is the first big-endian `uint16`.
 2. Each node stores `ncell` at byte 2, then 24-byte cells: `int64 id`, then `float32 minX,maxX,minY,maxY`.
-3. If a cell overlaps the query bounds and depth > 0, recurse into that child node. If depth is 0, the id is a feature id.
-4. Query the feature table with `WHERE id IN (...)`.
+3. Walk level by level. Collect every overlapping child `nodeno` of the current level, then load those nodes with one `WHERE nodeno IN (...)`.
+4. At depth 0 the overlapping ids are feature ids. Query the feature table with `WHERE id IN (...)`.
+
+The sql.js WASM build has no RTree virtual table, so the node tables stay the query path.
 
 That is a bbox filter only. A feature whose envelope overlaps the window can still clip away to nothing later.
 
@@ -1008,7 +1006,7 @@ Use this when changing behaviour. After data-side detection changes, bust the st
 - Load errors are caught in `loadTerrain` and shown in `#status` as `Error: <type> (<human label>)`. The previous mesh stays on screen.
 - Camera lift throws if the start camera XZ is not on the terrain mesh.
 - Building median height missing throws and aborts the whole load.
-- Forest WFS `count=1000` can under-mask large extents.
+- Forest WFS pages at 1000 features. A broken `startIndex` would repeat a full page and the loader would keep requesting.
 - Complete stash hits freeze detections. Mesh code changes still show up.
 - After the early DTM/DSM stash, a later load failure leaves a partial record. The next Load reuses those heightfields and retries forest onward.
 - Changing `DATASET` or DLM URLs does not invalidate existing stash keys. Old records keep serving until the DB is deleted or the key misses.

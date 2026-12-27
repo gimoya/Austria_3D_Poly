@@ -55,7 +55,7 @@ export function createViewer(canvas) {
     55,
     canvas.clientWidth / canvas.clientHeight,
     0.2,
-    8000,
+    16000,
   );
   camera.position.set(90, 70, 110);
 
@@ -66,7 +66,7 @@ export function createViewer(canvas) {
 
   const hemi = new THREE.HemisphereLight(0xdde7f2, 0x3d4630, 0.42);
   scene.add(hemi);
-  const sunDist = 980;
+  const sunDist = 5000;
   const sun = new THREE.DirectionalLight(0xfff1d0, 1.75);
   sun.target.position.set(0, 0, 0);
   sun.castShadow = true;
@@ -76,7 +76,7 @@ export function createViewer(canvas) {
   sun.shadow.camera.top = 400;
   sun.shadow.camera.bottom = -400;
   sun.shadow.camera.near = 1;
-  sun.shadow.camera.far = sunDist + 2000;
+  sun.shadow.camera.far = sunDist + 4000;
   sun.shadow.bias = -0.00015;
   sun.shadow.radius = 0;
   sun.shadow.intensity = 1;
@@ -92,7 +92,8 @@ export function createViewer(canvas) {
       fog: false,
     }),
   );
-  sunGlow.scale.set(420, 420, 1);
+  const sunGlowM = 420 * (sunDist / 980);
+  sunGlow.scale.set(sunGlowM, sunGlowM, 1);
   scene.add(sunGlow);
 
   const sunDirs = {
