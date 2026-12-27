@@ -1,9 +1,10 @@
 import { hitCell } from "./bev.js";
-import { debugLog } from "../ui/debug.js";
+import { orthoPixelSize } from "./ortho.js";
+import { debugDetail } from "../ui/debug.js";
 
 const DB_NAME = "austria-3d-poly";
 const STORE = "views";
-const MAX_BYTES = 150 * 1024 * 1024;
+const MAX_BYTES = 512 * 1024 * 1024;
 const CELL_M = 1;
 
 export function viewKey({ lat, lon, sizeM }) {
@@ -20,6 +21,7 @@ export function viewIsComplete(record) {
     viewHasTerrain(record) &&
       record.forestMask &&
       record.orthoImage &&
+      record.orthoImage.width >= orthoPixelSize(record.fineDtm) &&
       Array.isArray(record.buildings) &&
       Array.isArray(record.waters) &&
       Array.isArray(record.treeDetections),
@@ -99,13 +101,15 @@ export async function readView(key) {
     const tx = db.transaction(STORE, "readonly");
     const record = await requestToPromise(tx.objectStore(STORE).get(key));
     if (!record) {
-      debugLog(`Stash read miss  ${key}`);
+      debugDetail("miss");
+      debugDetail(key);
       return null;
     }
     const view = reviveView(record);
-    debugLog(
-      `Stash read hit  ${key}  ${record.bytes} B  ${viewIsComplete(view) ? "complete" : "DTM/DSM only"}`,
-    );
+    debugDetail("hit");
+    debugDetail(key);
+    debugDetail(`${record.bytes} B`);
+    debugDetail(viewIsComplete(view) ? "complete" : "DTM/DSM only");
     return view;
   } finally {
     db.close();
@@ -123,7 +127,7 @@ async function evictIfNeeded(db, incomingKey, incomingBytes) {
   total += incomingBytes;
   for (const record of records) {
     if (total <= MAX_BYTES) break;
-    debugLog(`Stash evict  ${record.key}  ${record.bytes} B`);
+    debugDetail(`evict ${record.key}  ${record.bytes} B`);
     store.delete(record.key);
     total -= record.bytes;
   }
@@ -144,9 +148,9 @@ export async function writeView(record) {
     await evictIfNeeded(db, stored.key, stored.bytes);
     const tx = db.transaction(STORE, "readwrite");
     await requestToPromise(tx.objectStore(STORE).put(stored));
-    debugLog(
-      `Stash write  ${stored.key}  ${stored.bytes} B  ${viewIsComplete(stored) ? "complete" : "DTM/DSM"}`,
-    );
+    debugDetail(stored.key);
+    debugDetail(`${stored.bytes} B`);
+    debugDetail(viewIsComplete(stored) ? "complete" : "DTM/DSM");
   } finally {
     db.close();
   }

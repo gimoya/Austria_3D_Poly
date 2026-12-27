@@ -1,10 +1,11 @@
-import { debugLog } from "../ui/debug.js";
+import { debugDetail } from "../ui/debug.js";
+import { yieldIfDue } from "../ui/yieldUi.js";
 
 function idx(hf, i, j) {
   return j * hf.nx + i;
 }
 
-export function buildNdom(dtm, dsm) {
+export async function buildNdom(dtm, dsm) {
   const raw = new Float32Array(dtm.heights.length);
   for (let i = 0; i < raw.length; i++) {
     raw[i] = Math.max(0, dsm.heights[i] - dtm.heights[i]);
@@ -26,14 +27,19 @@ export function buildNdom(dtm, dsm) {
       }
       smooth[idx(dtm, i, j)] = sum / n;
     }
+    await yieldIfDue();
   }
   let maxH = 0;
   let over = 0;
+  let rawMax = 0;
   for (let i = 0; i < smooth.length; i++) {
+    if (raw[i] > rawMax) rawMax = raw[i];
     if (smooth[i] > maxH) maxH = smooth[i];
     if (smooth[i] >= 2.5) over++;
   }
-  debugLog(`nDOM  max ${maxH.toFixed(2)} m  cells ≥2.5 m ${over}/${smooth.length}`);
+  debugDetail(`raw max ${rawMax.toFixed(2)} m`);
+  debugDetail(`smooth max ${maxH.toFixed(2)} m`);
+  debugDetail(`cells ≥2.5 m ${over}/${smooth.length}`);
   return smooth;
 }
 
@@ -69,20 +75,36 @@ function isLocalMax(ndom, hf, i, j, radius) {
   return true;
 }
 
-export function detectTrees(hf, ndom, forestMask) {
+export async function detectTrees(hf, ndom, forestMask) {
   if (hf.cellM !== 1) {
     throw new Error("Tree detection requires a 1 m grid.");
   }
   const trees = [];
   const radius = 4;
+  let forestCells = 0;
+  let heightPass = 0;
+  let tooTall = 0;
+  let notPeak = 0;
+  let pointedN = 0;
   for (let j = radius; j < hf.ny - radius; j++) {
     for (let i = radius; i < hf.nx - radius; i++) {
       const id = idx(hf, i, j);
       if (!forestMask[id]) continue;
+      forestCells++;
       const heightM = ndom[id];
       if (heightM < 2.5) continue;
-      if (!isLocalMax(ndom, hf, i, j, radius)) continue;
-      const pointed = heightM - ringMean(ndom, hf, i, j) > 1.2;
+      if (heightM > 50) {
+        tooTall++;
+        continue;
+      }
+      heightPass++;
+      if (!isLocalMax(ndom, hf, i, j, radius)) {
+        notPeak++;
+        continue;
+      }
+      const rise = heightM - ringMean(ndom, hf, i, j);
+      const pointed = rise > 1.2;
+      if (heightM > 4 && pointed) pointedN++;
       const kind =
         heightM <= 4 ? "shrub" : pointed ? "evergreen" : "deciduous";
       trees.push({
@@ -93,6 +115,7 @@ export function detectTrees(hf, ndom, forestMask) {
         yaw: ((i * 12.9898 + j * 78.233) % 1) * Math.PI * 2,
       });
     }
+    await yieldIfDue();
   }
   const counts = { shrub: 0, evergreen: 0, deciduous: 0 };
   let minH = Infinity;
@@ -102,8 +125,17 @@ export function detectTrees(hf, ndom, forestMask) {
     if (tree.heightM < minH) minH = tree.heightM;
     if (tree.heightM > maxH) maxH = tree.heightM;
   }
-  debugLog(
-    `Detect  ${trees.length}  shrub ${counts.shrub}  evergreen ${counts.evergreen}  deciduous ${counts.deciduous}  h ${trees.length ? `${minH.toFixed(2)}-${maxH.toFixed(2)}` : "none"} m`,
+  debugDetail(`forest ${forestCells}`);
+  debugDetail(`≥2.5 m ${heightPass}`);
+  debugDetail(`>50 m ${tooTall}`);
+  debugDetail(`not peak ${notPeak}`);
+  debugDetail(`peaks ${trees.length}`);
+  debugDetail(`pointed>4 m ${pointedN}`);
+  debugDetail(`shrub ${counts.shrub}`);
+  debugDetail(`evergreen ${counts.evergreen}`);
+  debugDetail(`deciduous ${counts.deciduous}`);
+  debugDetail(
+    `h ${trees.length ? `${minH.toFixed(2)}-${maxH.toFixed(2)}` : "none"} m`,
   );
   return trees;
 }

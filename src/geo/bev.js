@@ -1,7 +1,8 @@
 import { fromUrl } from "geotiff";
 import proj4 from "proj4";
-import { debugLog } from "../ui/debug.js";
+import { debugDetail } from "../ui/debug.js";
 import { withFetchProgress } from "./fetchProgress.js";
+import { yieldIfDue } from "../ui/yieldUi.js";
 
 const EPSG_3035 =
   "+proj=laea +lat_0=52 +lon_0=10 +x_0=4321000 +y_0=3210000 +ellps=GRS80 +towgs84=0,0,0,0,0,0,0 +units=m +no_defs";
@@ -156,7 +157,7 @@ function sampleWindow(win, x, y) {
   return sampleRaster(win.data, win.width, win.height, px, py);
 }
 
-function fillHoles(heights, nx, ny) {
+async function fillHoles(heights, nx, ny) {
   for (let pass = 0; pass < 8; pass++) {
     let remaining = 0;
     const next = heights.slice();
@@ -183,6 +184,7 @@ function fillHoles(heights, nx, ny) {
         if (n >= 2) next[idx] = sum / n;
         else remaining++;
       }
+      await yieldIfDue();
     }
     heights.set(next);
     if (remaining === 0) break;
@@ -195,46 +197,30 @@ async function loadBevGrid({
   lon,
   sizeM = 500,
   cellM = 1,
-  onProgress = () => {},
 }) {
   const { cx, cy, minX, maxX, minY, maxY } = bevExtent(lat, lon, sizeM);
   const pad = 4;
 
-  onProgress(`Finding BEV ${kind} tiles…`);
   const tiles = tilesForBounds(kind, minX - pad, minY - pad, maxX + pad, maxY + pad);
-  debugLog(
-    `BEV ${kind} extent  E ${minX.toFixed(0)}–${maxX.toFixed(0)}  N ${minY.toFixed(0)}–${maxY.toFixed(0)}  tiles ${tiles.length}`,
-  );
-  for (const tile of tiles) {
-    debugLog(`BEV ${kind} tile  N${tile.n} E${tile.e}`);
-  }
   if (!tiles.length) {
     throw new Error(`No BEV ${kind} tile for this extent.`);
+  }
+  for (const tile of tiles) {
+    debugDetail(tile.url);
   }
 
   const windows = [];
   for (const tile of tiles) {
-    const label = `Loading BEV ${kind} ${tile.n}/${tile.e}…`;
-    onProgress(`${label} 1%`);
-    const win = await withFetchProgress(
-      (pct) => onProgress(`${label} ${pct}%`),
-      () =>
-        readTileWindow(
-          tile,
-          minX - pad,
-          minY - pad,
-          maxX + pad,
-          maxY + pad,
-        ),
+    const win = await withFetchProgress(() =>
+      readTileWindow(
+        tile,
+        minX - pad,
+        minY - pad,
+        maxX + pad,
+        maxY + pad,
+      ),
     );
-    if (win) {
-      debugLog(
-        `BEV ${kind} window  N${tile.n} E${tile.e}  ${win.width}×${win.height} px  origin ${win.originX.toFixed(1)},${win.originY.toFixed(1)}`,
-      );
-      windows.push(win);
-    } else {
-      debugLog(`BEV ${kind} window  N${tile.n} E${tile.e}  empty`);
-    }
+    if (win) windows.push(win);
   }
   if (!windows.length) {
     throw new Error(`Could not read BEV ${kind} elevations.`);
@@ -246,7 +232,6 @@ async function loadBevGrid({
   let zmin = Infinity;
   let zmax = -Infinity;
 
-  onProgress(`Building ${kind} grid… 1%`);
   for (let j = 0; j < ny; j++) {
     const north = maxY - j * cellM;
     for (let i = 0; i < nx; i++) {
@@ -258,20 +243,22 @@ async function loadBevGrid({
       }
       heights[j * nx + i] = z;
     }
-    const pct = Math.max(1, Math.min(100, Math.round((100 * (j + 1)) / ny)));
-    onProgress(`Building ${kind} grid… ${pct}%`);
+    await yieldIfDue();
   }
 
   let holesBefore = 0;
   for (let i = 0; i < heights.length; i++) {
     if (!Number.isFinite(heights[i])) holesBefore++;
   }
-  fillHoles(heights, nx, ny);
+  await fillHoles(heights, nx, ny);
   let holesAfter = 0;
   for (let i = 0; i < heights.length; i++) {
     if (!Number.isFinite(heights[i])) holesAfter++;
   }
-  debugLog(`BEV ${kind} holes  before ${holesBefore}  after fill ${holesAfter}`);
+  if (holesBefore || holesAfter) {
+    debugDetail(`holes before ${holesBefore}`);
+    debugDetail(`holes after fill ${holesAfter}`);
+  }
 
   let finite = 0;
   for (let i = 0; i < heights.length; i++) {
@@ -285,9 +272,10 @@ async function loadBevGrid({
     throw new Error(`No BEV ${kind} elevations in this extent.`);
   }
 
-  debugLog(
-    `BEV ${kind} grid  ${nx}×${ny}  cell ${cellM} m  finite ${finite}/${heights.length}  z ${zmin.toFixed(2)}–${zmax.toFixed(2)}`,
-  );
+  debugDetail(`tiles ${tiles.length}`);
+  debugDetail(`windows ${windows.length}`);
+  debugDetail(`${nx}×${ny}`);
+  debugDetail(`z ${zmin.toFixed(2)}–${zmax.toFixed(2)}`);
 
   return {
     sizeM,
@@ -334,9 +322,9 @@ export function dtmCoverageBounds(dtm) {
     throw new Error("No BEV DTM coverage in this extent.");
   }
 
-  debugLog(
-    `DTM coverage  i ${i0}–${i1}/${nx - 1}  j ${j0}–${j1}/${ny - 1}  trim W${i0} E${nx - 1 - i1} N${j0} S${ny - 1 - j1}`,
-  );
+  if (i0 || j0 || i1 !== nx - 1 || j1 !== ny - 1) {
+    debugDetail(`coverage trim  W${i0} E${nx - 1 - i1} N${j0} S${ny - 1 - j1}`);
+  }
 
   for (let j = j0; j <= j1; j++) {
     if (rowHasGap(heights, nx, j, i0, i1)) {
@@ -352,7 +340,7 @@ export function dtmCoverageBounds(dtm) {
   };
 }
 
-export function cropHeightfield(hf, bounds) {
+export async function cropHeightfield(hf, bounds) {
   const i0 = Math.ceil((bounds.minEast - hf.originEast) / hf.cellM - 1e-6);
   const i1 = Math.floor((bounds.maxEast - hf.originEast) / hf.cellM + 1e-6);
   const j0 = Math.ceil((hf.originNorth - bounds.maxNorth) / hf.cellM - 1e-6);
@@ -376,13 +364,11 @@ export function cropHeightfield(hf, bounds) {
       if (z < zmin) zmin = z;
       if (z > zmax) zmax = z;
     }
+    await yieldIfDue();
   }
 
   const originEast = hf.originEast + i0 * hf.cellM;
   const originNorth = hf.originNorth - j0 * hf.cellM;
-  debugLog(
-    `Crop grid  ${hf.nx}×${hf.ny} → ${nx}×${ny}  origin E ${originEast.toFixed(1)} N ${originNorth.toFixed(1)}  z ${zmin.toFixed(2)}–${zmax.toFixed(2)}`,
-  );
   return {
     sizeM: hf.sizeM,
     cellM: hf.cellM,

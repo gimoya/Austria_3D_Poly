@@ -3,9 +3,8 @@ export function mountPanel(root, state, handlers) {
     root.innerHTML = `
       <h1>Austria_3D_Poly</h1>
       <div class="row">
-        <button data-cam="orbit">Orbit</button>
-        <button data-cam="iso">Isometric</button>
         <button data-cam="top">Top</button>
+        <button data-cam="north">N</button>
       </div>
       <h2>Terrain</h2>
       <p class="site">${state.lat.toFixed(6)} °N, ${state.lon.toFixed(6)} °E</p>
@@ -19,6 +18,13 @@ export function mountPanel(root, state, handlers) {
       <label>Steepness ° <input id="slopeDeg" type="number" min="0" max="90" step="1" value="${state.slopeDeg}" /></label>
       <label>Trees <input id="showTrees" type="checkbox" ${state.showTrees ? "checked" : ""} /></label>
       <label>Buildings <input id="showBuildings" type="checkbox" ${state.showBuildings ? "checked" : ""} /></label>
+      <label>Fog <input id="showFog" type="checkbox" ${state.showFog ? "checked" : ""} /></label>
+      <h2>Sun</h2>
+      <label>Time <select id="sunTime">
+        <option value="morning"${state.sunTime === "morning" ? " selected" : ""}>Morning (south-east)</option>
+        <option value="midday"${state.sunTime === "midday" ? " selected" : ""}>Midday (south)</option>
+        <option value="evening"${state.sunTime === "evening" ? " selected" : ""}>Evening (south-west)</option>
+      </select></label>
       <button id="reload">Load terrain</button>
       <p class="hint">Left-drag orbits, right-drag pans, wheel zooms.</p>
     `;
@@ -40,6 +46,12 @@ export function mountPanel(root, state, handlers) {
     });
     root.querySelector("#showBuildings").addEventListener("change", () => {
       handlers.onShowBuildings(root.querySelector("#showBuildings").checked);
+    });
+    root.querySelector("#showFog").addEventListener("change", () => {
+      handlers.onShowFog(root.querySelector("#showFog").checked);
+    });
+    root.querySelector("#sunTime").addEventListener("change", () => {
+      handlers.onSun(root.querySelector("#sunTime").value);
     });
   }
 

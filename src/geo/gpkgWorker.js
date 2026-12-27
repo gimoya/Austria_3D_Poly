@@ -3,7 +3,6 @@ if (!src) {
   throw new Error("GPKG worker src is missing.");
 }
 
-let received = 0;
 const origOpen = XMLHttpRequest.prototype.open;
 const origSend = XMLHttpRequest.prototype.send;
 
@@ -18,8 +17,6 @@ XMLHttpRequest.prototype.send = function (...args) {
     if (!this.response || !this.response.byteLength) {
       throw new Error("GPKG range response is empty.");
     }
-    received += this.response.byteLength;
-    self.postMessage({ gpkgProgress: true, received });
   }
   return result;
 };

@@ -7,6 +7,7 @@ import {
   shapeFromPolygon,
 } from "../geom/polygon.js";
 import { extentX, extentZ, sampleHeight } from "../terrain/heightfield.js";
+import { yieldIfDue } from "../ui/yieldUi.js";
 
 function median(values) {
   const sorted = values.slice().sort((a, b) => a - b);
@@ -44,7 +45,7 @@ function planeHeight(hf, rings) {
   return sampleHeight(hf, x / outer.length, z / outer.length);
 }
 
-export function buildWater(hf, waters) {
+export async function buildWater(hf, waters) {
   const group = new THREE.Group();
   group.name = "water";
   const material = new THREE.MeshStandardMaterial({
@@ -75,6 +76,7 @@ export function buildWater(hf, waters) {
       mesh.position.y = height - hf.zmin + 0.05;
       mesh.receiveShadow = true;
       group.add(mesh);
+      await yieldIfDue();
     }
   }
 

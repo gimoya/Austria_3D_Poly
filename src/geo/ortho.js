@@ -1,15 +1,22 @@
 import { extentX, extentZ } from "../terrain/heightfield.js";
-import { debugLog } from "../ui/debug.js";
+import { debugDetail } from "../ui/debug.js";
+import { yieldToUi } from "../ui/yieldUi.js";
 
 const WMS = "https://kataster.bev.gv.at/ortho/ows";
+const ORTHO_M = 0.2;
+const ORTHO_MAX_PX = 8192;
 
-export async function loadOrtho(hf, onProgress = () => {}) {
-  onProgress("Loading BEV orthophoto…");
+export function orthoPixelSize(hf) {
+  const extent = Math.max(extentX(hf), extentZ(hf));
+  return Math.min(ORTHO_MAX_PX, Math.round(extent / ORTHO_M));
+}
+
+export async function loadOrtho(hf) {
   const minX = hf.originEast;
   const maxX = hf.originEast + extentX(hf);
   const maxY = hf.originNorth;
   const minY = hf.originNorth - extentZ(hf);
-  const size = 1024;
+  const size = orthoPixelSize(hf);
   const url =
     `${WMS}?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap` +
     `&LAYERS=bev:RGB&CRS=EPSG:3035` +
@@ -17,6 +24,7 @@ export async function loadOrtho(hf, onProgress = () => {}) {
     `&WIDTH=${size}&HEIGHT=${size}` +
     `&FORMAT=image/jpeg&STYLES=`;
 
+  debugDetail(url);
   const res = await fetch(url);
   if (!res.ok) {
     throw new Error(`Ortho WMS failed (${res.status}).`);
@@ -28,15 +36,19 @@ export async function loadOrtho(hf, onProgress = () => {}) {
 
   const blob = await res.blob();
   const bitmap = await createImageBitmap(blob);
+  if (bitmap.width !== size || bitmap.height !== size) {
+    throw new Error(
+      `Ortho WMS returned ${bitmap.width}×${bitmap.height}, expected ${size}×${size}.`,
+    );
+  }
   const canvas = document.createElement("canvas");
   canvas.width = bitmap.width;
   canvas.height = bitmap.height;
   const ctx = canvas.getContext("2d", { willReadFrequently: true });
   ctx.drawImage(bitmap, 0, 0);
   const image = ctx.getImageData(0, 0, canvas.width, canvas.height);
-  debugLog(
-    `Ortho WMS  ${image.width}×${image.height}  bbox E ${minX.toFixed(0)}–${maxX.toFixed(0)} N ${minY.toFixed(0)}–${maxY.toFixed(0)}`,
-  );
+  await yieldToUi();
+  debugDetail(`${image.width}×${image.height}`);
   return orthoFromImage(hf, image);
 }
 

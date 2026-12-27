@@ -1,0 +1,14 @@
+---
+description: Skip browser tests and screenshots on simple visual iterations
+alwaysApply: true
+---
+
+# No browser checks on minor visual iterations
+
+Do **not** run browser tests, screenshots, CDP visual checks, or similar UI verification for simple / minor fixing iterations the user can inspect themselves.
+
+This includes tweaks to parameterization, css, html, etc. - everything that can easily be visually checked by user.
+
+Skip those checks even if another rule asks to verify web UI in the browser.
+
+Use browser verification only when the user asks for it, or when the change is a non-trivial flow that cannot be judged from the code!!

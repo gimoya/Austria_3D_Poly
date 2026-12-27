@@ -1,5 +1,6 @@
 const logEl = document.getElementById("debug-log");
 const linesEl = document.getElementById("debug-lines");
+const copyBtn = document.getElementById("debug-copy");
 
 export function isDebugMode() {
   return location.hash === "#debug";
@@ -10,25 +11,54 @@ function stamp() {
   const hh = String(now.getHours()).padStart(2, "0");
   const mm = String(now.getMinutes()).padStart(2, "0");
   const ss = String(now.getSeconds()).padStart(2, "0");
-  const ms = String(now.getMilliseconds()).padStart(3, "0");
-  return `${hh}:${mm}:${ss}.${ms}`;
+  return `${hh}:${mm}:${ss}`;
+}
+
+function appendLine(className, text) {
+  const line = document.createElement("div");
+  line.className = className;
+  line.textContent = text;
+  linesEl.appendChild(line);
+  linesEl.scrollTop = linesEl.scrollHeight;
 }
 
 export function debugLog(message) {
   if (!isDebugMode()) return;
-  const line = document.createElement("div");
-  line.className = "debug-line";
-  line.textContent = `${stamp()}  ${message}`;
-  linesEl.appendChild(line);
-  logEl.scrollTop = logEl.scrollHeight;
+  appendLine("debug-line", `${stamp()}  ${message}`);
+}
+
+export function debugDetail(message) {
+  if (!isDebugMode()) return;
+  appendLine("debug-detail", `    ${message}`);
+}
+
+export function debugBreak() {
+  if (!isDebugMode()) return;
+  if (!linesEl.childElementCount) return;
+  const last = linesEl.lastElementChild;
+  if (last.classList.contains("debug-break")) return;
+  appendLine("debug-break", "");
+}
+
+export function debugClear() {
+  linesEl.replaceChildren();
+}
+
+function debugText() {
+  return [...linesEl.children].map((line) => line.textContent).join("\n");
 }
 
 export function debugTimed(label) {
+  debugLog(label);
   const t0 = performance.now();
-  debugLog(`${label}…`);
   return (extra = "") => {
-    const ms = (performance.now() - t0).toFixed(0);
-    debugLog(`${label}  ${ms} ms${extra ? `  ${extra}` : ""}`);
+    if (extra) {
+      for (const line of String(extra).split("\n")) {
+        if (line) debugDetail(line);
+      }
+    }
+    const seconds = Math.ceil((performance.now() - t0) / 1000);
+    debugDetail(`${seconds} s`);
   };
 }
 
@@ -44,6 +74,13 @@ export function applyDebugLayout(viewer) {
 
 export function watchDebugHash(viewer) {
   applyDebugLayout(viewer);
+  copyBtn.addEventListener("click", async () => {
+    await navigator.clipboard.writeText(debugText());
+    copyBtn.textContent = "Copied";
+    window.setTimeout(() => {
+      copyBtn.textContent = "Copy";
+    }, 1000);
+  });
   window.addEventListener("hashchange", () => applyDebugLayout(viewer));
   window.addEventListener("resize", () => applyDebugLayout(viewer));
 }

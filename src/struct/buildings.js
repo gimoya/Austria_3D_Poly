@@ -5,6 +5,8 @@ import {
   shapeFromPolygon,
 } from "../geom/polygon.js";
 import { extentX, extentZ, sampleHeight } from "../terrain/heightfield.js";
+import { debugDetail, debugLog } from "../ui/debug.js";
+import { yieldIfDue } from "../ui/yieldUi.js";
 
 function centroid(ring) {
   const pts = openRing(ring);
@@ -232,19 +234,29 @@ function gableEndFaces(pts, eavesM, maxM, obb) {
   return positions;
 }
 
-export function buildBuildings(hf, buildings, ortho) {
+export async function buildBuildings(hf, buildings, ortho) {
   const group = new THREE.Group();
   group.name = "buildings";
   const halfX = extentX(hf) / 2;
   const halfZ = extentZ(hf) / 2;
+  let footprints = 0;
+  let skipped = 0;
+  let gables = 0;
+  let flats = 0;
 
   for (const building of buildings) {
     for (const rings of building.polygons) {
+      footprints++;
       if (!rings.length || rings[0].length < 4) {
         throw new Error(`Building ${building.id} has a degenerate ring.`);
       }
       const clipped = clipPolygonToTerrain(rings, halfX, halfZ);
-      if (!clipped) continue;
+      if (!clipped) {
+        skipped++;
+        debugLog(`Building ${building.id}`);
+        debugDetail("skipped clip");
+        continue;
+      }
       const { shape, outer } = shapeFromPolygon(clipped);
       const mid = centroid(outer);
       const ground = footprintMinHeight(hf, clipped);
@@ -256,6 +268,24 @@ export function buildBuildings(hf, buildings, ortho) {
       const eavesGableM = 2 * building.heightM - building.maxM;
       const gable = rise > 1 && eavesGableM > 0;
       const eavesM = gable ? eavesGableM : building.heightM;
+      const y = ground - hf.zmin;
+      debugLog(`Building ${building.id}  ${gable ? "gable" : "flat"}`);
+      debugDetail(`median ${building.heightM.toFixed(2)}`);
+      debugDetail(`max ${building.maxM.toFixed(2)}`);
+      debugDetail(`eaves ${eavesM.toFixed(2)}`);
+      debugDetail(`rise ${rise.toFixed(2)}`);
+      debugDetail(`ground ${ground.toFixed(2)}`);
+      debugDetail(`y ${y.toFixed(2)}`);
+      debugDetail(`ring ${outer.length}`);
+      if (gable) {
+        const obb = minAreaObb(outer);
+        debugDetail(`roof axis ${obb.ux.toFixed(3)},${obb.uz.toFixed(3)}`);
+        debugDetail(`halfWidth ${obb.halfWidth.toFixed(2)}`);
+        debugDetail(`centre ${obb.cx.toFixed(1)},${obb.cz.toFixed(1)}`);
+        gables++;
+      } else {
+        flats++;
+      }
 
       const [r, g, b] = ortho.sample(mid.x, mid.z);
       const material = new THREE.MeshStandardMaterial({
@@ -263,7 +293,6 @@ export function buildBuildings(hf, buildings, ortho) {
         roughness: 0.88,
         metalness: 0.02,
       });
-      const y = ground - hf.zmin;
 
       const walls = new THREE.Mesh(wallGeometry(shape, eavesM), material);
       walls.position.y = y;
@@ -281,8 +310,14 @@ export function buildBuildings(hf, buildings, ortho) {
         roof.receiveShadow = true;
         group.add(roof);
       }
+      await yieldIfDue();
     }
   }
 
+  debugDetail(`footprints ${footprints}`);
+  debugDetail(`built ${gables + flats}`);
+  debugDetail(`gable ${gables}`);
+  debugDetail(`flat ${flats}`);
+  debugDetail(`skipped ${skipped}`);
   return group;
 }

@@ -1,6 +1,7 @@
 import { wgs84ToLaea } from "./bev.js";
 import { extentX, extentZ } from "../terrain/heightfield.js";
-import { debugLog } from "../ui/debug.js";
+import { debugDetail } from "../ui/debug.js";
+import { yieldIfDue } from "../ui/yieldUi.js";
 
 const WFS =
   "https://haleconnect.com/ows/services/org.1037.63590ee1-ed40-4c0d-b3ab-50e60af80522_wfs";
@@ -52,8 +53,7 @@ function pointInPolygon(x, y, polygon) {
   return true;
 }
 
-export async function loadForestMask(hf, onProgress = () => {}) {
-  onProgress("Loading BFW forest mask…");
+export async function loadForestMask(hf) {
   const minX = hf.originEast;
   const maxX = hf.originEast + extentX(hf);
   const maxY = hf.originNorth;
@@ -66,14 +66,12 @@ export async function loadForestMask(hf, onProgress = () => {}) {
     `&outputFormat=application/geo%2Bjson` +
     `&count=1000`;
 
+  debugDetail(url);
   const res = await fetch(url);
   if (!res.ok) {
     throw new Error(`Forest WFS failed (${res.status}).`);
   }
   const geojson = await res.json();
-  debugLog(
-    `Forest WFS  features ${geojson.features.length}  bbox E ${minX.toFixed(0)}–${maxX.toFixed(0)} N ${minY.toFixed(0)}–${maxY.toFixed(0)}`,
-  );
   const polygons = [];
   let forestry = 0;
   for (const feature of geojson.features) {
@@ -81,7 +79,6 @@ export async function loadForestMask(hf, onProgress = () => {}) {
     forestry++;
     polygons.push(...polygonsFromGeometry(feature.geometry));
   }
-  debugLog(`Forest polygons  forestry features ${forestry}  polygons ${polygons.length}`);
 
   const mask = new Uint8Array(hf.nx * hf.ny);
   for (let j = 0; j < hf.ny; j++) {
@@ -97,11 +94,15 @@ export async function loadForestMask(hf, onProgress = () => {}) {
       }
       mask[j * hf.nx + i] = hit;
     }
+    await yieldIfDue();
   }
 
   let forestCells = 0;
   for (let i = 0; i < mask.length; i++) forestCells += mask[i];
-  debugLog(`Forest mask  ${forestCells}/${mask.length} cells`);
+  debugDetail(`features ${geojson.features.length}`);
+  debugDetail(`forestry ${forestry}`);
+  debugDetail(`polygons ${polygons.length}`);
+  debugDetail(`mask ${forestCells}/${mask.length}`);
 
   return { mask };
 }

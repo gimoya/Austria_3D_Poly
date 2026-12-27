@@ -1,6 +1,8 @@
 import * as THREE from "three";
+import { yieldIfDue } from "../ui/yieldUi.js";
 
 const BASE_UNDER_MIN_M = 50;
+const OUT_M = 0.05;
 const TEXTURE_DEPTH_M = 220;
 const TEXTURE_TILE_M = 160;
 const TEX_W = 1024;
@@ -124,7 +126,7 @@ function layerColor(depthM, x, y, n) {
   ];
 }
 
-function soilTexture() {
+async function soilTexture() {
   const w = TEX_W;
   const h = 1024;
   const canvas = document.createElement("canvas");
@@ -143,6 +145,7 @@ function soilTexture() {
       image.data[i + 2] = b;
       image.data[i + 3] = 255;
     }
+    await yieldIfDue();
   }
   ctx.putImageData(image, 0, 0);
   const texture = new THREE.CanvasTexture(canvas);
@@ -176,7 +179,7 @@ function edgePoints(hf, edge) {
   return pts;
 }
 
-function buildSidewallGeometry(hf) {
+async function buildSidewallGeometry(hf) {
   const baseY = minMeshY(hf) - BASE_UNDER_MIN_M;
   const positions = [];
   const uvs = [];
@@ -188,13 +191,18 @@ function buildSidewallGeometry(hf) {
     const start = positions.length / 3;
     for (let k = 0; k < pts.length; k++) {
       const { i, j } = pts[k];
-      const x = -((hf.nx - 1) * hf.cellM) / 2 + i * hf.cellM;
-      const z = -((hf.ny - 1) * hf.cellM) / 2 + j * hf.cellM;
+      let x = -((hf.nx - 1) * hf.cellM) / 2 + i * hf.cellM;
+      let z = -((hf.ny - 1) * hf.cellM) / 2 + j * hf.cellM;
+      if (i === 0) x -= OUT_M;
+      if (i === hf.nx - 1) x += OUT_M;
+      if (j === 0) z -= OUT_M;
+      if (j === hf.ny - 1) z += OUT_M;
       const topY = hf.heights[j * hf.nx + i] - hf.zmin;
       const u = (k * hf.cellM) / TEXTURE_TILE_M;
       const soilY = Math.max(baseY, topY - TEXTURE_DEPTH_M);
       positions.push(x, topY, z, x, soilY, z, x, soilY, z, x, baseY, z);
       uvs.push(u, 1, u, 0, u, ROCK_V_TOP, u, ROCK_V_BOTTOM);
+      await yieldIfDue();
     }
     for (let k = 0; k < pts.length - 1; k++) {
       const a = start + k * 4;
@@ -214,15 +222,16 @@ function buildSidewallGeometry(hf) {
   geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
   geo.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
   geo.setIndex(indices);
+  await yieldIfDue();
   geo.computeVertexNormals();
   return geo;
 }
 
-export function buildSidewallMesh(hf) {
+export async function buildSidewallMesh(hf) {
   const mesh = new THREE.Mesh(
-    buildSidewallGeometry(hf),
+    await buildSidewallGeometry(hf),
     new THREE.MeshStandardMaterial({
-      map: soilTexture(),
+      map: await soilTexture(),
       roughness: 0.96,
       metalness: 0.0,
     }),

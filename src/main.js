@@ -12,7 +12,7 @@ import { loadBuildings } from "./geo/buildings.js";
 import { loadWaterPolygons } from "./geo/water.js";
 import { loadOrtho, orthoFromImage } from "./geo/ortho.js";
 import { buildTerrainGeometry, extentX, extentZ, sampleHeight } from "./terrain/heightfield.js";
-import { orthoColors } from "./terrain/drape.js";
+import { createOrthoTexture } from "./terrain/drape.js";
 import {
   createTerrainMaterial,
   disposeTerrainMaterial,
@@ -24,8 +24,10 @@ import { buildNdom, detectTrees } from "./veg/detect.js";
 import { buildBuildings } from "./struct/buildings.js";
 import { buildWater } from "./struct/water.js";
 import { createViewer } from "./scene/viewer.js";
+import { bindClippedFogObject } from "./scene/fog.js";
 import { mountPanel } from "./ui/panel.js";
 import { openLocationPicker } from "./ui/picker.js";
+import { yieldToUi } from "./ui/yieldUi.js";
 import {
   readView,
   viewHasTerrain,
@@ -33,7 +35,14 @@ import {
   viewKey,
   writeView,
 } from "./geo/stash.js";
-import { debugLog, debugTimed, watchDebugHash } from "./ui/debug.js";
+import {
+  debugBreak,
+  debugClear,
+  debugDetail,
+  debugLog,
+  debugTimed,
+  watchDebugHash,
+} from "./ui/debug.js";
 
 const statusEl = document.getElementById("status");
 const canvas = document.getElementById("view");
@@ -46,6 +55,8 @@ const state = {
   slopeDeg: 50,
   showTrees: true,
   showBuildings: true,
+  showFog: true,
+  sunTime: "midday",
 };
 
 let terrainMesh = null;
@@ -54,28 +65,77 @@ let waterMesh = null;
 let scenery = null;
 let loadedHf = null;
 
-let lastDebugStatus = "";
+const LOAD_DOTS = [".", "..", "..."];
+let loadLayer = "";
+let loadDot = 0;
+let loadTimer = 0;
 
-function setStatus(text) {
-  statusEl.textContent = text;
-  statusEl.hidden = !text;
-  const key = text.replace(/\s+\d+%$/, "");
-  if (text && key !== lastDebugStatus) {
-    lastDebugStatus = key;
-    debugLog(text);
+function renderLoading() {
+  statusEl.hidden = panelBody.hidden;
+  statusEl.textContent = `loading [data-layer ${loadLayer}]${LOAD_DOTS[loadDot]}`;
+}
+
+function setLoading(layer) {
+  loadLayer = layer;
+  loadDot = 0;
+  renderLoading();
+  if (!loadTimer) {
+    loadTimer = window.setInterval(() => {
+      loadDot = (loadDot + 1) % LOAD_DOTS.length;
+      renderLoading();
+    }, 400);
   }
+  return new Promise((resolve) => {
+    requestAnimationFrame(() => requestAnimationFrame(resolve));
+  });
+}
+
+function clearStatus() {
+  if (loadTimer) {
+    window.clearInterval(loadTimer);
+    loadTimer = 0;
+  }
+  loadLayer = "";
+  statusEl.textContent = "";
+  statusEl.hidden = true;
+}
+
+function errorLabel(err) {
+  const message = err && err.message ? err.message : "load failed";
+  if (message.startsWith("Extent must")) return ["Extent", "extent must be 500, 1000, 1500 or 2000 m"];
+  if (message.startsWith("No BEV") && message.includes("tile")) return ["ALS", "no ALS tile for this extent"];
+  if (message.startsWith("Could not read BEV")) return ["ALS", "could not read ALS elevations"];
+  if (message.startsWith("No BEV") && message.includes("elevations")) return ["ALS", "no ALS elevations in this extent"];
+  if (message.startsWith("No BEV DTM coverage")) return ["Coverage", "no DTM coverage in this extent"];
+  if (message.startsWith("Gaps in the BEV")) return ["Coverage", "gaps in the DTM grid"];
+  if (message.startsWith("Cropped BEV bounds")) return ["Coverage", "cropped bounds fall outside the loaded grid"];
+  if (message.startsWith("Gaps in the cropped")) return ["Coverage", "gaps in the cropped DTM grid"];
+  if (message.startsWith("Forest WFS failed")) return ["Forest", "forest WFS request failed"];
+  if (message.startsWith("Ortho WMS failed")) return ["Ortho", "orthophoto request failed"];
+  if (message.startsWith("Ortho WMS did not return")) return ["Ortho", "orthophoto response was not an image"];
+  if (message.includes("has no object height")) return ["Buildings", "building has no object height"];
+  if (message.includes("has empty geometry")) return ["Geometry", "feature has empty geometry"];
+  if (message.includes("degenerate ring")) return ["Geometry", "feature ring is degenerate"];
+  if (message.startsWith("TIFF response")) return ["ALS", "ALS download was incomplete"];
+  if (message.startsWith("Start camera is not above")) return ["Camera", "start camera is not above the terrain"];
+  if (message.startsWith("Terrain mesh has no height")) return ["Mesh", "terrain mesh has no height at the view center"];
+  if (message.startsWith("Tree detection requires")) return ["Detect", "tree detection requires a 1 m grid"];
+  return [err && err.name ? err.name : "Error", message];
+}
+
+function setError(err) {
+  if (loadTimer) {
+    window.clearInterval(loadTimer);
+    loadTimer = 0;
+  }
+  const [type, label] = errorLabel(err);
+  statusEl.hidden = panelBody.hidden;
+  statusEl.textContent = `Error: ${type} (${label})`;
 }
 
 function keepStartCameraAboveTerrain() {
   if (!loadedHf) return;
-  const cam = viewer.camera;
-  const height = sampleHeight(loadedHf, cam.position.x, cam.position.z);
-  if (height == null) {
-    throw new Error("Start camera is not above the terrain mesh.");
-  }
-  const minY = height - loadedHf.zmin + 50;
-  if (cam.position.y < minY) cam.position.y = minY;
-  viewer.controls.update();
+  viewer.keepCameraAboveTerrain(true);
 }
 
 function applySceneryVisibility() {
@@ -107,7 +167,7 @@ function disposeObject(obj) {
   });
 }
 
-function applyLoadedView({
+async function applyLoadedView({
   natural,
   ortho,
   buildings,
@@ -119,36 +179,58 @@ function applyLoadedView({
   disposeObject(waterMesh);
   disposeObject(scenery);
 
-  const terrainDone = debugTimed("Building terrain mesh");
+  await setLoading("mesh");
+  debugBreak();
+  const terrainDone = debugTimed("Terrain mesh");
   terrainMesh = new THREE.Mesh(
-    buildTerrainGeometry(natural, orthoColors(natural, ortho)),
-    createTerrainMaterial(state.slopeDeg),
+    await buildTerrainGeometry(natural),
+    await createTerrainMaterial(state.slopeDeg, createOrthoTexture(ortho)),
   );
   terrainMesh.receiveShadow = true;
   viewer.root.add(terrainMesh);
+  bindClippedFogObject(terrainMesh);
   terrainDone(
-    `${natural.nx}×${natural.ny}  ${extentX(natural)}×${extentZ(natural)} m  z ${natural.zmin.toFixed(1)}–${natural.zmax.toFixed(1)}`,
+    `${natural.nx}×${natural.ny}\n${extentX(natural)}×${extentZ(natural)} m\nz ${natural.zmin.toFixed(1)}–${natural.zmax.toFixed(1)}`,
   );
+  await yieldToUi();
 
-  const sidewallDone = debugTimed("Building sidewalls");
-  sidewallMesh = buildSidewallMesh(natural);
+  debugBreak();
+  const sidewallDone = debugTimed("Sidewalls");
+  sidewallMesh = await buildSidewallMesh(natural);
   viewer.root.add(sidewallMesh);
+  bindClippedFogObject(sidewallMesh);
   sidewallDone();
+  await yieldToUi();
 
-  const waterDone = debugTimed(`Building water mesh (${waters.length})`);
-  waterMesh = buildWater(natural, waters);
+  debugBreak();
+  const waterDone = debugTimed("Water mesh");
+  waterMesh = await buildWater(natural, waters);
   viewer.root.add(waterMesh);
-  waterDone(`planes ${waterMesh.children.length}`);
+  bindClippedFogObject(waterMesh);
+  waterDone(`features ${waters.length}\nplanes ${waterMesh.children.length}`);
+  await yieldToUi();
 
   scenery = new THREE.Group();
-  const treesDone = debugTimed(`Building trees (${treeDetections.length})`);
-  scenery.add(buildTrees(natural, treeDetections));
-  treesDone();
-  const buildingsDone = debugTimed(`Building buildings (${buildings.length})`);
-  scenery.add(buildBuildings(natural, buildings, ortho));
+  debugBreak();
+  const treesDone = debugTimed("Tree mesh");
+  scenery.add(await buildTrees(natural, treeDetections, ortho));
+  treesDone(`${treeDetections.length}`);
+  await yieldToUi();
+  debugBreak();
+  const buildingsDone = debugTimed("Building mesh");
+  scenery.add(await buildBuildings(natural, buildings, ortho));
   buildingsDone();
   viewer.root.add(scenery);
+  bindClippedFogObject(scenery);
   applySceneryVisibility();
+
+  viewer.setTerrainBlock(
+    extentX(natural) / 2,
+    extentZ(natural) / 2,
+    -50,
+    natural.zmax - natural.zmin + 55,
+  );
+  viewer.setTerrainHeightfield(natural);
 
   loadedHf = natural;
   const centerH = sampleHeight(natural, 0, 0);
@@ -156,28 +238,33 @@ function applyLoadedView({
     throw new Error("Terrain mesh has no height at the view center.");
   }
   viewer.controls.target.set(0, centerH - natural.zmin, 0);
-  viewer.setCameraMode("iso");
+  viewer.setCameraMode("north");
   keepStartCameraAboveTerrain();
 
-  setStatus(
-    `Terrain ${extentX(natural)}×${extentZ(natural)} m · ${natural.cellM} m · elevation ${natural.zmin.toFixed(0)}–${natural.zmax.toFixed(0)} m`,
-  );
-  setTimeout(() => setStatus(""), 3500);
+  debugBreak();
+  debugLog("View");
+  debugDetail(`${extentX(natural)}×${extentZ(natural)} m`);
+  debugDetail(`z ${natural.zmin.toFixed(0)}–${natural.zmax.toFixed(0)}`);
+  clearStatus();
 }
 
 async function loadTerrain() {
-  const loadDone = debugTimed("Load terrain");
-  setStatus("Loading BEV 1 m terrain…");
+  debugClear();
+  const t0 = performance.now();
   try {
     if (!EXTENTS_M.includes(state.sizeM)) {
       throw new Error("Extent must be 500, 1000, 1500 or 2000 m.");
     }
 
     const key = viewKey(state);
-    debugLog(
-      `Load  lat ${state.lat.toFixed(6)} lon ${state.lon.toFixed(6)}  extent ${state.sizeM} m  key ${key}`,
-    );
-    setStatus("Checking local stash…");
+    debugLog("Load");
+    debugDetail(`lat ${state.lat.toFixed(6)}`);
+    debugDetail(`lon ${state.lon.toFixed(6)}`);
+    debugDetail(`extent ${state.sizeM} m`);
+    debugDetail(`key ${key}`);
+    await setLoading("stash");
+    debugBreak();
+    debugLog("Stash");
     const stashed = await readView(key);
     if (viewIsComplete(stashed)) {
       const natural = stashed.fineDtm;
@@ -186,14 +273,17 @@ async function loadTerrain() {
         stashed.orthoImage.width,
         stashed.orthoImage.height,
       );
-      applyLoadedView({
+      await applyLoadedView({
         natural,
         ortho: orthoFromImage(natural, image),
         buildings: stashed.buildings,
         waters: stashed.waters,
         treeDetections: stashed.treeDetections,
       });
-      loadDone("stash complete");
+      debugBreak();
+      debugLog("Load");
+      debugDetail("stash complete");
+      debugDetail(`${Math.ceil((performance.now() - t0) / 1000)} s`);
       return;
     }
 
@@ -202,31 +292,38 @@ async function loadTerrain() {
     if (viewHasTerrain(stashed)) {
       fineDtm = stashed.fineDtm;
       fineDsm = stashed.fineDsm;
-      debugLog(
-        `Reuse stashed DTM/DSM  ${fineDtm.nx}×${fineDtm.ny}  z ${fineDtm.zmin.toFixed(1)}–${fineDtm.zmax.toFixed(1)}`,
-      );
+      debugBreak();
+      debugLog("Reuse DTM/DSM");
+      debugDetail(`${fineDtm.nx}×${fineDtm.ny}`);
+      debugDetail(`z ${fineDtm.zmin.toFixed(1)}–${fineDtm.zmax.toFixed(1)}`);
     } else {
       const loadOpts = {
         lat: state.lat,
         lon: state.lon,
         sizeM: state.sizeM,
         cellM: 1,
-        onProgress: setStatus,
       };
-      const dtmDone = debugTimed("Load BEV DTM 1 m");
+      await setLoading("DTM");
+      debugBreak();
+      const dtmDone = debugTimed("DTM");
       const fineDtmRaw = await loadBevHeightfield(loadOpts);
       dtmDone();
-      const dsmDone = debugTimed("Load BEV DSM 1 m");
+      await setLoading("DSM");
+      debugBreak();
+      const dsmDone = debugTimed("DSM");
       const fineDsmRaw = await loadBevSurfacefield(loadOpts);
       dsmDone();
-      const cropDone = debugTimed("Crop DTM/DSM to coverage");
+      await setLoading("crop");
+      debugBreak();
+      const cropDone = debugTimed("Crop");
       const bounds = dtmCoverageBounds(fineDtmRaw);
-      debugLog(
-        `Coverage bounds  E ${bounds.minEast.toFixed(1)}–${bounds.maxEast.toFixed(1)}  N ${bounds.minNorth.toFixed(1)}–${bounds.maxNorth.toFixed(1)}`,
+      fineDtm = await cropHeightfield(fineDtmRaw, bounds);
+      fineDsm = await cropHeightfield(fineDsmRaw, bounds);
+      cropDone(
+        `${fineDtm.nx}×${fineDtm.ny}\nE ${bounds.minEast.toFixed(0)}–${bounds.maxEast.toFixed(0)}\nN ${bounds.minNorth.toFixed(0)}–${bounds.maxNorth.toFixed(0)}`,
       );
-      fineDtm = cropHeightfield(fineDtmRaw, bounds);
-      fineDsm = cropHeightfield(fineDsmRaw, bounds);
-      cropDone();
+      await setLoading("stash");
+      debugBreak();
       const stashDone = debugTimed("Stash DTM/DSM");
       await writeView({
         key,
@@ -237,26 +334,40 @@ async function loadTerrain() {
       stashDone();
     }
 
-    const forestDone = debugTimed("Load forest mask");
-    const forest = await loadForestMask(fineDtm, setStatus);
+    await setLoading("forest");
+    debugBreak();
+    const forestDone = debugTimed("Forest");
+    const forest = await loadForestMask(fineDtm);
     forestDone();
-    const orthoDone = debugTimed("Load orthophoto");
-    const ortho = await loadOrtho(fineDtm, setStatus);
+    await setLoading("ortho");
+    debugBreak();
+    const orthoDone = debugTimed("Ortho");
+    const ortho = await loadOrtho(fineDtm);
     orthoDone();
-    const buildingsDone = debugTimed("Load buildings");
-    const buildings = await loadBuildings(fineDtm, setStatus);
-    buildingsDone(`${buildings.length}`);
-    const watersDone = debugTimed("Load water");
-    const waters = await loadWaterPolygons(fineDtm, setStatus);
-    watersDone(`${waters.length}`);
-    const ndomDone = debugTimed("Building nDOM");
-    const ndom = buildNdom(fineDtm, fineDsm);
+    await setLoading("buildings");
+    debugBreak();
+    const buildingsDone = debugTimed("Buildings");
+    const buildings = await loadBuildings(fineDtm);
+    buildingsDone();
+    await setLoading("water");
+    debugBreak();
+    const watersDone = debugTimed("Water");
+    const waters = await loadWaterPolygons(fineDtm);
+    watersDone();
+    await setLoading("nDOM");
+    debugBreak();
+    const ndomDone = debugTimed("nDOM");
+    const ndom = await buildNdom(fineDtm, fineDsm);
     ndomDone();
-    const detectDone = debugTimed("Detecting trees");
-    const treeDetections = detectTrees(fineDtm, ndom, forest.mask);
-    detectDone(`${treeDetections.length}`);
+    await setLoading("trees");
+    debugBreak();
+    const detectDone = debugTimed("Detect");
+    const treeDetections = await detectTrees(fineDtm, ndom, forest.mask);
+    detectDone();
 
-    const fullStashDone = debugTimed("Stash complete view");
+    await setLoading("stash");
+    debugBreak();
+    const fullStashDone = debugTimed("Stash complete");
     await writeView({
       key,
       fineDtm,
@@ -274,18 +385,23 @@ async function loadTerrain() {
     });
     fullStashDone();
 
-    applyLoadedView({
+    await applyLoadedView({
       natural: fineDtm,
       ortho,
       buildings,
       waters,
       treeDetections,
     });
-    loadDone("fresh");
+    debugBreak();
+    debugLog("Load");
+    debugDetail("fresh");
+    debugDetail(`${Math.ceil((performance.now() - t0) / 1000)} s`);
   } catch (err) {
     console.error(err);
-    debugLog(`Load failed  ${err.message || err}`);
-    setStatus(err.stack || err.message || "Load failed");
+    debugBreak();
+    debugLog("Load failed");
+    debugDetail(err.message || String(err));
+    setError(err);
   }
 }
 
@@ -321,15 +437,24 @@ const panel = mountPanel(document.getElementById("panel-body"), state, {
     state.showBuildings = showBuildings;
     applySceneryVisibility();
   },
+  onShowFog: (showFog) => {
+    state.showFog = showFog;
+    viewer.setFogEnabled(showFog);
+  },
+  onSun: (sunTime) => {
+    state.sunTime = sunTime;
+    viewer.setSun(sunTime);
+  },
 });
 
-const panelEl = document.getElementById("panel");
+const panelBody = document.getElementById("panel-body");
 const panelToggle = document.getElementById("panel-toggle");
 panelToggle.addEventListener("click", () => {
-  const hidden = panelEl.hidden;
-  panelEl.hidden = !hidden;
-  panelToggle.setAttribute("aria-pressed", hidden ? "true" : "false");
-  panelToggle.textContent = hidden ? "Panel on" : "Panel off";
+  const collapsed = !panelBody.hidden;
+  panelBody.hidden = collapsed;
+  statusEl.hidden = collapsed || !statusEl.textContent;
+  panelToggle.setAttribute("aria-pressed", collapsed ? "false" : "true");
+  panelToggle.textContent = collapsed ? "Panel off" : "Panel on";
 });
 
 watchDebugHash(viewer);

@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { yieldIfDue } from "../ui/yieldUi.js";
 
 export const ROCK_TILE_M = 12;
 
@@ -45,7 +46,7 @@ function fbm(x, y, period, octaves) {
   return sum / norm;
 }
 
-export function createRockTexture() {
+export async function createRockTexture() {
   const size = 512;
   const canvas = document.createElement("canvas");
   canvas.width = size;
@@ -75,6 +76,7 @@ export function createRockTexture() {
       image.data[i + 2] = Math.max(0, Math.min(255, shade * 236));
       image.data[i + 3] = 255;
     }
+    await yieldIfDue();
   }
   ctx.putImageData(image, 0, 0);
   const texture = new THREE.CanvasTexture(canvas);

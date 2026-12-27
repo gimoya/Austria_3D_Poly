@@ -1,15 +1,16 @@
 import * as THREE from "three";
 import { createRockTexture, ROCK_TILE_M } from "./rockTexture.js";
 
-export function createTerrainMaterial(slopeDeg) {
+export async function createTerrainMaterial(slopeDeg, orthoMap) {
   const material = new THREE.MeshStandardMaterial({
-    vertexColors: true,
+    map: orthoMap,
     roughness: 0.95,
     metalness: 0.0,
   });
   material.userData.slopeMinRad = THREE.MathUtils.degToRad(slopeDeg);
-  material.userData.rockMap = createRockTexture();
-  material.customProgramCacheKey = () => "terrain-rock-slope";
+  material.userData.rockMap = await createRockTexture();
+  material.userData.orthoMap = orthoMap;
+  material.customProgramCacheKey = () => "terrain-rock-slope-ortho";
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uSlopeMinRad = { value: material.userData.slopeMinRad };
     shader.uniforms.uRockMap = { value: material.userData.rockMap };
@@ -18,14 +19,14 @@ export function createTerrainMaterial(slopeDeg) {
       .replace(
         "#include <common>",
         `#include <common>
-varying vec3 vTerrainWorldPos;
-varying vec3 vTerrainWorldNormal;`,
+varying vec3 vTerrainLocalPos;
+varying vec3 vTerrainLocalNormal;`,
       )
       .replace(
         "#include <worldpos_vertex>",
         `#include <worldpos_vertex>
-vTerrainWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;
-vTerrainWorldNormal = normalize(mat3(modelMatrix) * objectNormal);`,
+vTerrainLocalPos = transformed;
+vTerrainLocalNormal = objectNormal;`,
       );
     shader.fragmentShader = shader.fragmentShader
       .replace(
@@ -34,20 +35,20 @@ vTerrainWorldNormal = normalize(mat3(modelMatrix) * objectNormal);`,
 uniform float uSlopeMinRad;
 uniform sampler2D uRockMap;
 uniform float uRockTileM;
-varying vec3 vTerrainWorldPos;
-varying vec3 vTerrainWorldNormal;`,
+varying vec3 vTerrainLocalPos;
+varying vec3 vTerrainLocalNormal;`,
       )
       .replace(
         "#include <color_fragment>",
         `#include <color_fragment>
 {
-  vec3 rockN = normalize(vTerrainWorldNormal);
+  vec3 rockN = normalize(vTerrainLocalNormal);
   float slope = acos(clamp(rockN.y, -1.0, 1.0));
   if (slope >= uSlopeMinRad) {
     vec3 blend = abs(rockN);
     blend = pow(blend, vec3(4.0));
     blend /= blend.x + blend.y + blend.z;
-    vec3 p = vTerrainWorldPos / uRockTileM;
+    vec3 p = vTerrainLocalPos / uRockTileM;
     vec3 rock =
       texture2D(uRockMap, p.yz).rgb * blend.x +
       texture2D(uRockMap, p.xz).rgb * blend.y +
@@ -71,5 +72,6 @@ export function setTerrainSlope(material, slopeDeg) {
 
 export function disposeTerrainMaterial(material) {
   if (material.userData.rockMap) material.userData.rockMap.dispose();
+  if (material.userData.orthoMap) material.userData.orthoMap.dispose();
   material.dispose();
 }

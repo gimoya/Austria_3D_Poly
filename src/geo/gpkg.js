@@ -4,66 +4,23 @@ import wasmUrl from "sql.js-httpvfs/dist/sql-wasm.wasm?url";
 import { gkCentralToLaea, laeaToGkCentral } from "./bev.js";
 import { extentX, extentZ } from "../terrain/heightfield.js";
 
-let gpkgReceived = 0;
-let gpkgProgressHandler = null;
-
-function createTrackedWorker(url, options) {
-  const worker = new OrigWorker(url, options);
-  worker.addEventListener("message", (event) => {
-    if (!event.data || !event.data.gpkgProgress) return;
-    event.stopImmediatePropagation();
-    gpkgReceived = event.data.received;
-    if (gpkgProgressHandler) gpkgProgressHandler(gpkgReceived);
-  });
-  return worker;
-}
-
-const OrigWorker = window.Worker;
-
 export function openGpkg(url) {
   const wrapped = new URL("./gpkgWorker.js", import.meta.url);
   wrapped.searchParams.set("src", workerUrl);
-  window.Worker = createTrackedWorker;
-  try {
-    return createDbWorker(
-      [
-        {
-          from: "inline",
-          config: {
-            serverMode: "full",
-            url,
-            requestChunkSize: 4096,
-          },
+  return createDbWorker(
+    [
+      {
+        from: "inline",
+        config: {
+          serverMode: "full",
+          url,
+          requestChunkSize: 4096,
         },
-      ],
-      wrapped.href,
-      wasmUrl,
-    );
-  } finally {
-    window.Worker = OrigWorker;
-  }
-}
-
-export async function withGpkgProgress(label, onProgress, work) {
-  const start = gpkgReceived;
-  let lastPct = 0;
-  gpkgProgressHandler = (received) => {
-    const delta = received - start;
-    const pct = Math.max(
-      lastPct,
-      Math.max(1, Math.min(99, Math.round((100 * delta) / (delta + 131072)))),
-    );
-    if (pct === lastPct) return;
-    lastPct = pct;
-    onProgress(`${label} ${pct}%`);
-  };
-  try {
-    const result = await work();
-    onProgress(`${label} 100%`);
-    return result;
-  } finally {
-    gpkgProgressHandler = null;
-  }
+      },
+    ],
+    wrapped.href,
+    wasmUrl,
+  );
 }
 
 function envelopeSize(flags) {
