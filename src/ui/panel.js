@@ -15,15 +15,15 @@ export function mountPanel(root, state, handlers) {
         <option value="1500"${state.sizeM === 1500 ? " selected" : ""}>1500×1500</option>
         <option value="2000"${state.sizeM === 2000 ? " selected" : ""}>2000×2000</option>
       </select></label>
-      <label>Steepness ° <input id="slopeDeg" type="number" min="0" max="90" step="1" value="${state.slopeDeg}" /></label>
+      <label>Rockface Steepness ° <input id="slopeDeg" type="number" min="0" max="90" step="1" value="${state.slopeDeg}" /></label>
       <label>Trees <input id="showTrees" type="checkbox" ${state.showTrees ? "checked" : ""} /></label>
       <label>Buildings <input id="showBuildings" type="checkbox" ${state.showBuildings ? "checked" : ""} /></label>
       <label>Fog <input id="showFog" type="checkbox" ${state.showFog ? "checked" : ""} /></label>
       <h2>Sun</h2>
       <label>Time <select id="sunTime">
-        <option value="morning"${state.sunTime === "morning" ? " selected" : ""}>Morning (east)</option>
-        <option value="midday"${state.sunTime === "midday" ? " selected" : ""}>Midday (south)</option>
-        <option value="evening"${state.sunTime === "evening" ? " selected" : ""}>Evening (west)</option>
+        <option value="morning"${state.sunTime === "morning" ? " selected" : ""}>Morning (E)</option>
+        <option value="midday"${state.sunTime === "midday" ? " selected" : ""}>Midday (S)</option>
+        <option value="evening"${state.sunTime === "evening" ? " selected" : ""}>Evening (W)</option>
       </select></label>
       <button id="reload">Load terrain</button>
       <p class="hint">Left-drag orbits, right-drag pans, wheel zooms.</p>
