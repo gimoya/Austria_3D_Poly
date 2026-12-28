@@ -294,7 +294,7 @@ The marker is the raw click. The loaded window is the snapped 500 m block layout
 
 Concept: one perspective camera looks at an orbit target. After load, the target sits on the terrain at the window centre. Preset buttons only move the camera; they do not change the loaded data. The sun stays fixed in the scene; orbit moves the camera.
 
-OrbitControls default mapping: left-drag orbit, right-drag pan, wheel zoom, Shift/Ctrl/Meta + left-drag pan. Damping on. `maxPolarAngle = π * 0.49` keeps the camera from dropping under the target plane. Each frame `keepCameraAboveTerrain` keeps the camera at least 50 m above the terrain, so zoom and pan cannot enter the mesh. Off-mesh, the floor is the block base at Y `-50`.
+OrbitControls default mapping: left-drag orbit, right-drag pan, wheel zoom, Shift/Ctrl/Meta + left-drag pan. Damping on. `maxPolarAngle = π * 0.49` keeps the camera from dropping under the target plane. Each frame `keepCameraAboveTerrain` keeps the camera at least 2 m above the terrain, so zoom and pan cannot enter the mesh. Off-mesh, the floor is the block base at Y `-50`.
 
 Camera modes, relative to current `controls.target`:
 
@@ -309,7 +309,7 @@ After a successful load:
 
 1. Target is set to `(0, centerHeight - zmin, 0)`.
 2. Camera mode is forced to `north`.
-3. `keepStartCameraAboveTerrain`: `viewer.keepCameraAboveTerrain(true)`. Transform the camera into `root` local space, then sample terrain under that XZ. If that sample is missing, throw. If local Y is below terrain Y + 50, lift local Y to that minimum.
+3. `keepStartCameraAboveTerrain`: `viewer.keepCameraAboveTerrain(true)`. Transform the camera into `root` local space, then sample terrain under that XZ. If that sample is missing, throw. If local Y is below terrain Y + 2, lift local Y to that minimum.
 
 Same lift runs after Top / N. The lift exists because a 1000 m or 2000 m tile can put the start camera inside a hillside: north-view Y is only targetY+85, and target Y is the centre ground height.
 
@@ -319,6 +319,7 @@ Viewer constants:
 | --- | --- |
 | FOV | 55° |
 | near / far | 0.2 / 16000 |
+| depth | logarithmic |
 | fog | `0xd0d0d0`, density `0.0025`, slab Y `0` … cube top, XZ = tile |
 | background | `0x8eacc4` |
 | pixel ratio cap | 2 |
@@ -841,9 +842,9 @@ Method, for each polygon of each water feature:
    - Take the median of those DTM heights.
    - If no cell centre falls inside, sample the outer-ring centroid.
 4. Build `ShapeGeometry` from the clipped rings, rotate `-90°` around X so the shape lies in XZ.
-5. Set `mesh.position.y = height - hf.zmin + 0.05`.
+5. Set `mesh.position.y = height - hf.zmin + 0.25`.
 
-Median is used instead of mean so a few shoreline cells on a bank do not pull the plane up. The +0.05 m lift plus `polygonOffset` (−1, −1) stops coplanar z-fighting with the terrain. DTM bumps above the median can still poke through the plane.
+Median is used instead of mean so a few shoreline cells on a bank do not pull the plane up. The +0.25 m lift separates the plane from the terrain mesh. The renderer uses a logarithmic depth buffer so that gap still resolves at tile-scale view distances. DTM bumps above the median can still poke through the plane.
 
 All water meshes share one material: colour `0x2f6f9a`, roughness 0.18, metalness 0.08, opacity 0.82, transparent. They receive shadows.
 
@@ -1003,7 +1004,8 @@ Use this when changing behaviour. After data-side detection changes, bust the st
 | Gable threshold | `rise > 1` and `eavesGableM > 0` in `src/struct/buildings.js` | Load rebuilds meshes |
 | Sidewall layers, stones, tile size, skirt depth | `src/terrain/sidewalls.js` | Load rebuilds meshes |
 | Rock-on-steep tile size / default slope | `ROCK_TILE_M`, panel default `slopeDeg` | slope is live; tile size needs reload |
-| Fog density / slab height / toggle, far plane, start camera offsets, 50 m clearance, sun time | `src/scene/fog.js`, `src/scene/viewer.js`, `keepStartCameraAboveTerrain` | no stash |
+| Fog density / slab height / toggle, far plane, start camera offsets, 2 m clearance, sun time | `src/scene/fog.js`, `src/scene/viewer.js`, `keepStartCameraAboveTerrain` | no stash |
+| Water lift | `WATER_LIFT_M` in `src/struct/water.js` | Load rebuilds meshes |
 | Stash size / key | `src/geo/stash.js` | — |
 | Debug overlay | `#debug` hash, `src/ui/debug.js` | — |
 

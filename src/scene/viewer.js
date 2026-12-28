@@ -8,6 +8,8 @@ import {
 } from "./fog.js";
 import { sampleHeight } from "../terrain/heightfield.js";
 
+const CAMERA_CLEARANCE_M = 2;
+
 function makeSunGlowTexture() {
   const size = 512;
   const canvas = document.createElement("canvas");
@@ -40,6 +42,7 @@ export function createViewer(canvas) {
   const renderer = new THREE.WebGLRenderer({
     canvas,
     antialias: true,
+    logarithmicDepthBuffer: true,
   });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   renderer.setSize(canvas.clientWidth, canvas.clientHeight, false);
@@ -135,7 +138,8 @@ export function createViewer(canvas) {
     if (height == null && strict) {
       throw new Error("Start camera is not above the terrain mesh.");
     }
-    const minY = height == null ? -50 : height - terrainHf.zmin + 50;
+    const minY =
+      height == null ? -50 : height - terrainHf.zmin + CAMERA_CLEARANCE_M;
     if (local.y < minY) {
       local.y = minY;
       camera.position.copy(root.localToWorld(local));

@@ -9,6 +9,8 @@ import {
 import { extentX, extentZ, sampleHeight } from "../terrain/heightfield.js";
 import { yieldIfDue } from "../ui/yieldUi.js";
 
+const WATER_LIFT_M = 0.25;
+
 function median(values) {
   const sorted = values.slice().sort((a, b) => a - b);
   const mid = Math.floor(sorted.length / 2);
@@ -54,9 +56,6 @@ export async function buildWater(hf, waters) {
     metalness: 0.08,
     transparent: true,
     opacity: 0.82,
-    polygonOffset: true,
-    polygonOffsetFactor: -1,
-    polygonOffsetUnits: -1,
   });
   const halfX = extentX(hf) / 2;
   const halfZ = extentZ(hf) / 2;
@@ -73,7 +72,7 @@ export async function buildWater(hf, waters) {
       const geometry = new THREE.ShapeGeometry(shapeFromPolygon(clipped).shape);
       geometry.rotateX(-Math.PI / 2);
       const mesh = new THREE.Mesh(geometry, material);
-      mesh.position.y = height - hf.zmin + 0.05;
+      mesh.position.y = height - hf.zmin + WATER_LIFT_M;
       mesh.receiveShadow = true;
       group.add(mesh);
       await yieldIfDue();
