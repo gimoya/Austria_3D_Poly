@@ -20,7 +20,9 @@ function openBuildingsDb() {
 
 export async function loadBuildings(hf) {
   debugDetail(GPKG_URL);
-  const { db } = await openBuildingsDb();
+  const vfs = await openBuildingsDb();
+  const { db } = vfs;
+  debugDetail(`bytesRead ${await vfs.worker.bytesRead}`);
   const ids = await queryRtreeIds(
     db,
     "rtree_BWK_8100_BAUWERK_F_geom_node",
@@ -59,5 +61,6 @@ export async function loadBuildings(hf) {
   }
   debugDetail(`rtree ${ids.length}`);
   debugDetail(`kept ${buildings.length}`);
+  debugDetail(`bytesRead ${await vfs.worker.bytesRead}`);
   return buildings;
 }

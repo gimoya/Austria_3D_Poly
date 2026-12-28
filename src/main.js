@@ -40,6 +40,7 @@ import {
   debugClear,
   debugDetail,
   debugLog,
+  debugMemory,
   debugTimed,
   watchDebugHash,
 } from "./ui/debug.js";
@@ -117,6 +118,7 @@ function errorLabel(err) {
   if (message.includes("has empty geometry")) return ["Geometry", "feature has empty geometry"];
   if (message.includes("degenerate ring")) return ["Geometry", "feature ring is degenerate"];
   if (message.startsWith("TIFF response")) return ["ALS", "ALS download was incomplete"];
+  if (message.startsWith("GPKG ")) return ["GPKG", message];
   if (message.startsWith("Start camera is not above")) return ["Camera", "start camera is not above the terrain"];
   if (message.startsWith("Terrain mesh has no height")) return ["Mesh", "terrain mesh has no height at the view center"];
   if (message.startsWith("Tree detection requires")) return ["Detect", "tree detection requires a 1 m grid"];
@@ -262,6 +264,9 @@ async function loadTerrain() {
     debugDetail(`lon ${state.lon.toFixed(6)}`);
     debugDetail(`extent ${state.sizeM} m`);
     debugDetail(`key ${key}`);
+    debugDetail(`ua ${navigator.userAgent}`);
+    debugDetail(`origin ${location.origin}`);
+    debugMemory("load start");
     await setLoading("stash");
     debugBreak();
     debugLog("Stash");
@@ -283,6 +288,8 @@ async function loadTerrain() {
       debugBreak();
       debugLog("Load");
       debugDetail("stash complete");
+      debugDetail("gpkg skipped");
+      debugMemory("stash hit");
       debugDetail(`${Math.ceil((performance.now() - t0) / 1000)} s`);
       return;
     }
@@ -336,6 +343,7 @@ async function loadTerrain() {
 
     await setLoading("sources");
     debugBreak();
+    debugMemory("sources start");
     const forestDone = debugTimed("Forest");
     const orthoDone = debugTimed("Ortho");
     const buildingsDone = debugTimed("Buildings");
@@ -344,25 +352,31 @@ async function loadTerrain() {
     const [forest, ortho, buildings, waters, ndom] = await Promise.all([
       loadForestMask(fineDtm).then((value) => {
         forestDone();
+        debugMemory("forest done");
         return value;
       }),
       loadOrtho(fineDtm).then((value) => {
         orthoDone();
+        debugMemory("ortho done");
         return value;
       }),
       loadBuildings(fineDtm).then((value) => {
         buildingsDone();
+        debugMemory("buildings done");
         return value;
       }),
       loadWaterPolygons(fineDtm).then((value) => {
         watersDone();
+        debugMemory("water done");
         return value;
       }),
       buildNdom(fineDtm, fineDsm).then((value) => {
         ndomDone();
+        debugMemory("nDOM done");
         return value;
       }),
     ]);
+    debugMemory("sources done");
     await setLoading("trees");
     debugBreak();
     const detectDone = debugTimed("Detect");
@@ -405,6 +419,7 @@ async function loadTerrain() {
     debugBreak();
     debugLog("Load failed");
     debugDetail(err.message || String(err));
+    debugMemory("load failed");
     setError(err);
   }
 }

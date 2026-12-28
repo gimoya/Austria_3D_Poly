@@ -352,7 +352,7 @@ Method:
 
 Portrait debug layout is 2fr canvas over 1fr log. Landscape is 1fr log beside 2fr canvas.
 
-Each load step is its own paragraph: timestamped heading, indented facts, ceiling-second duration. Facts include load key, stash read/write/evict, DTM/DSM tile URLs, tiles/windows/grid/z, holes only if nonzero, coverage trim only if trimmed, crop size, forest WFS URL and feature/mask counts, ortho WMS URL and size, building/water GPKG URLs and RTree ids, nDOM raw/smooth max and ≥2.5 m cells, detect forest/height/peak/kind counts, per-building gable/flat numbers and roof axis, and mesh sizes.
+Each load step is its own paragraph: timestamped heading, indented facts, ceiling-second duration. Facts include load key, user agent, origin, JS heap when `performance.memory` exists, stash read/write/evict, DTM/DSM tile URLs, tiles/windows/grid/z, holes only if nonzero, coverage trim only if trimmed, crop size, forest WFS URL and feature/mask counts, ortho WMS URL and size, building/water GPKG URLs, worker HEAD/GET Range facts, `bytesRead`, RTree depth/level counts and ids, nDOM raw/smooth max and ≥2.5 m cells, detect forest/height/peak/kind counts, per-building gable/flat numbers and roof axis, and mesh sizes. A complete stash hit logs `gpkg skipped`.
 
 ## Load workflow (`loadTerrain` in `src/main.js`)
 
@@ -543,7 +543,7 @@ Method of open:
 
 1. `openGpkg(url)` wraps the sql.js worker URL.
 2. `createDbWorker` starts `sql.js-httpvfs` with `serverMode: "full"` and `requestChunkSize: 65536`.
-3. The custom worker (`gpkgWorker.js`) patches `XMLHttpRequest`, throws if a GET range body is empty, then `importScripts` the real sqlite worker.
+3. The custom worker (`gpkgWorker.js`) patches `XMLHttpRequest`, then `importScripts` the real sqlite worker. HEAD must return 2xx, a Content-Length, `Accept-Ranges: bytes`, and no gzip/br encoding. GET must send `Range: bytes=from-to` of at most 5 MiB, return **206**, a matching `Content-Range`, and a body whose length equals the requested range. Status 200 or a larger body throws. The requests are synchronous worker XHRs, so a server that ignores Range still delivers the body before that throw. With `#debug`, the worker posts HEAD/GET status, Range, body size, Content-Range, and a FULL BODY flag when status is 200.
 4. Buildings and water each keep one `dbPromise` for the page lifetime.
 
 RTree method:
@@ -965,7 +965,7 @@ picker/panel
 | `src/geo/buildings.js` | DLM buildings query |
 | `src/geo/water.js` | DLM water query |
 | `src/geo/gpkg.js` | HTTP GeoPackage, WKB, RTree |
-| `src/geo/gpkgWorker.js` | Worker + empty range check |
+| `src/geo/gpkgWorker.js` | Worker + empty range check + Range debug posts |
 | `src/geo/fetchProgress.js` | TIFF window fetch length check |
 | `src/terrain/heightfield.js` | Local grid, sampling, terrain BufferGeometry |
 | `src/terrain/drape.js` | Ortho DataTexture |
@@ -1007,6 +1007,7 @@ Use this when changing behaviour. After data-side detection changes, bust the st
 - Camera lift throws if the start camera XZ is not on the terrain mesh.
 - Building median height missing throws and aborts the whole load.
 - Forest WFS pages at 1000 features. A broken `startIndex` would repeat a full page and the loader would keep requesting.
+- GPKG GET must be HTTP 206 with a body equal to the requested Range. A 200 full-file response throws after the synchronous XHR has already received the body.
 - Complete stash hits freeze detections. Mesh code changes still show up.
 - After the early DTM/DSM stash, a later load failure leaves a partial record. The next Load reuses those heightfields and retries forest onward.
 - Changing `DATASET` or DLM URLs does not invalidate existing stash keys. Old records keep serving until the DB is deleted or the key misses.

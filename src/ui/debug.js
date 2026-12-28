@@ -48,6 +48,22 @@ function debugText() {
   return [...linesEl.children].map((line) => line.textContent).join("\n");
 }
 
+export function debugMemory(label) {
+  if (!isDebugMode()) return;
+  const parts = [label];
+  if (navigator.deviceMemory) parts.push(`deviceMemory ${navigator.deviceMemory} GB`);
+  if (performance.memory) {
+    const mb = (n) => `${Math.round(n / 1048576)} MiB`;
+    parts.push(`heap ${mb(performance.memory.usedJSHeapSize)}/${mb(performance.memory.jsHeapSizeLimit)}`);
+  }
+  debugDetail(parts.join(" "));
+}
+
+const gpkgChannel = new BroadcastChannel("austria-gpkg-debug");
+gpkgChannel.addEventListener("message", (event) => {
+  debugDetail(String(event.data));
+});
+
 export function debugTimed(label) {
   debugLog(label);
   const t0 = performance.now();

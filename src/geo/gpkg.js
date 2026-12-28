@@ -3,10 +3,12 @@ import workerUrl from "sql.js-httpvfs/dist/sqlite.worker.js?url";
 import wasmUrl from "sql.js-httpvfs/dist/sql-wasm.wasm?url";
 import { gkCentralToLaea, laeaToGkCentral } from "./bev.js";
 import { extentX, extentZ } from "../terrain/heightfield.js";
+import { debugDetail } from "../ui/debug.js";
 
 export function openGpkg(url) {
   const wrapped = new URL("./gpkgWorker.js", import.meta.url);
   wrapped.searchParams.set("src", workerUrl);
+  if (location.hash === "#debug") wrapped.searchParams.set("debug", "1");
   return createDbWorker(
     [
       {
@@ -190,6 +192,7 @@ export async function queryRtreeIds(db, nodeTable, bounds) {
     nodes[0].byteLength,
   ).getUint16(0, false);
   const ids = [];
+  debugDetail(`rtree depth ${depth}`);
   while (true) {
     const next = [];
     for (const bytes of nodes) {
@@ -199,6 +202,7 @@ export async function queryRtreeIds(db, nodeTable, bounds) {
         else next.push(cell.id);
       }
     }
+    debugDetail(`rtree level nodes ${nodes.length} next ${depth === 0 ? ids.length : next.length}`);
     if (depth === 0) return ids;
     depth--;
     if (!next.length) return ids;

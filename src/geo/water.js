@@ -21,7 +21,9 @@ function openWaterDb() {
 
 export async function loadWaterPolygons(hf) {
   debugDetail(GPKG_URL);
-  const { db } = await openWaterDb();
+  const vfs = await openWaterDb();
+  const { db } = vfs;
+  debugDetail(`bytesRead ${await vfs.worker.bytesRead}`);
   const ids = await queryRtreeIds(
     db,
     "rtree_BOD_5300_WASSER_F_geom_node",
@@ -58,5 +60,6 @@ export async function loadWaterPolygons(hf) {
   debugDetail(`rtree ${ids.length}`);
   debugDetail(`kept ${waters.length}`);
   debugDetail(`skipped ${skipped}`);
+  debugDetail(`bytesRead ${await vfs.worker.bytesRead}`);
   return waters;
 }
