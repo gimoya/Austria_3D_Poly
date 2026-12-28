@@ -10,7 +10,7 @@ export async function createTerrainMaterial(slopeDeg, orthoMap) {
   material.userData.slopeMinRad = THREE.MathUtils.degToRad(slopeDeg);
   material.userData.rockMap = await createRockTexture();
   material.userData.orthoMap = orthoMap;
-  material.customProgramCacheKey = () => "terrain-rock-slope-ortho";
+  material.customProgramCacheKey = () => "terrain-rock-slope-ortho-lift";
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uSlopeMinRad = { value: material.userData.slopeMinRad };
     shader.uniforms.uRockMap = { value: material.userData.rockMap };
@@ -37,6 +37,11 @@ uniform sampler2D uRockMap;
 uniform float uRockTileM;
 varying vec3 vTerrainLocalPos;
 varying vec3 vTerrainLocalNormal;`,
+      )
+      .replace(
+        "#include <map_fragment>",
+        `#include <map_fragment>
+diffuseColor.rgb = min(diffuseColor.rgb * 1.12, vec3(1.0));`,
       )
       .replace(
         "#include <color_fragment>",

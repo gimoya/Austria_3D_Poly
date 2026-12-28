@@ -6,7 +6,7 @@ import {
   ringToLocalGk,
   rowsFromExec,
 } from "./gpkg.js";
-import { debugDetail } from "../ui/debug.js";
+import { debugDetail, debugMb } from "../ui/debug.js";
 
 const GPKG_URL =
   "https://data.bev.gv.at/download/DLM/DLM_20260323/DLM_8000_BAUWERK_20260323.gpkg";
@@ -22,7 +22,7 @@ export async function loadBuildings(hf) {
   debugDetail(GPKG_URL);
   const vfs = await openBuildingsDb();
   const { db } = vfs;
-  debugDetail(`bytesRead ${await vfs.worker.bytesRead}`);
+  debugDetail(`bytesRead ${debugMb(await vfs.worker.bytesRead)}`);
   const ids = await queryRtreeIds(
     db,
     "rtree_BWK_8100_BAUWERK_F_geom_node",
@@ -61,6 +61,6 @@ export async function loadBuildings(hf) {
   }
   debugDetail(`rtree ${ids.length}`);
   debugDetail(`kept ${buildings.length}`);
-  debugDetail(`bytesRead ${await vfs.worker.bytesRead}`);
+  debugDetail(`bytesRead ${debugMb(await vfs.worker.bytesRead)}`);
   return buildings;
 }

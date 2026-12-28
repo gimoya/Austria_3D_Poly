@@ -48,6 +48,10 @@ function debugText() {
   return [...linesEl.children].map((line) => line.textContent).join("\n");
 }
 
+export function debugMb(bytes) {
+  return `${(Number(bytes) / 1048576).toFixed(2)} MB`;
+}
+
 export function debugMemory(label) {
   if (!isDebugMode()) return;
   const parts = [label];

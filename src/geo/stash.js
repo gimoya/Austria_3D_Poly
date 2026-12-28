@@ -1,6 +1,6 @@
 import { hitCell } from "./bev.js";
 import { orthoPixelSize } from "./ortho.js";
-import { debugDetail } from "../ui/debug.js";
+import { debugDetail, debugMb } from "../ui/debug.js";
 
 const DB_NAME = "austria-3d-poly";
 const STORE = "views";
@@ -108,7 +108,7 @@ export async function readView(key) {
     const view = reviveView(record);
     debugDetail("hit");
     debugDetail(key);
-    debugDetail(`${record.bytes} B`);
+    debugDetail(debugMb(record.bytes));
     debugDetail(viewIsComplete(view) ? "complete" : "DTM/DSM only");
     return view;
   } finally {
@@ -127,7 +127,7 @@ async function evictIfNeeded(db, incomingKey, incomingBytes) {
   total += incomingBytes;
   for (const record of records) {
     if (total <= MAX_BYTES) break;
-    debugDetail(`evict ${record.key}  ${record.bytes} B`);
+    debugDetail(`evict ${record.key}  ${debugMb(record.bytes)}`);
     store.delete(record.key);
     total -= record.bytes;
   }
@@ -149,7 +149,7 @@ export async function writeView(record) {
     const tx = db.transaction(STORE, "readwrite");
     await requestToPromise(tx.objectStore(STORE).put(stored));
     debugDetail(stored.key);
-    debugDetail(`${stored.bytes} B`);
+    debugDetail(debugMb(stored.bytes));
     debugDetail(viewIsComplete(stored) ? "complete" : "DTM/DSM");
   } finally {
     db.close();

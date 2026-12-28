@@ -64,7 +64,7 @@ export function createViewer(canvas) {
   controls.target.set(0, 8, 0);
   controls.maxPolarAngle = Math.PI * 0.49;
 
-  const hemi = new THREE.HemisphereLight(0xdde7f2, 0x3d4630, 0.42);
+  const hemi = new THREE.HemisphereLight(0xdde7f2, 0x5a6348, 0.82);
   scene.add(hemi);
   const sunDist = 5000;
   const sun = new THREE.DirectionalLight(0xfff1d0, 1.75);
@@ -97,9 +97,9 @@ export function createViewer(canvas) {
   scene.add(sunGlow);
 
   const sunDirs = {
-    morning: new THREE.Vector3(1, 0.42, 1),
+    morning: new THREE.Vector3(1, 0.42, 0),
     midday: new THREE.Vector3(0, 0.35, 0.55),
-    evening: new THREE.Vector3(-1, 0.42, 1),
+    evening: new THREE.Vector3(-1, 0.42, 0),
   };
 
   function setSun(time) {

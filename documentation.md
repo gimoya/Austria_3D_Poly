@@ -324,15 +324,15 @@ Viewer constants:
 | pixel ratio cap | 2 |
 | max polar angle | `π * 0.49` |
 | sun shadow map | 8192, PCFShadowMap, frustum fitted to the tile |
-| hemisphere | `0xdde7f2` / `0x3d4630`, 0.42 |
+| hemisphere | `0xdde7f2` / `0x5a6348`, 0.72 |
 | directional | `0xfff1d0`, 1.75, dist 5000, direction from sun time |
 | visible sun | additive glow sprite 420 m at 980 m, scaled with distance, no hard disk, no fog |
 
 The render loop is `requestAnimationFrame`: write the inverse `root` matrix and the camera position in `root` local space into the fog uniforms, `controls.update()`, `keepCameraAboveTerrain(false)`, then `renderer.render`. Resize updates camera aspect and renderer size from the canvas client box.
 
-After load, `setTerrainBlock` sets the fog slab to the tile: XZ = ±half extent, Y = `0` to the cube top `zmax - zmin + 55`. For each fragment the shader measures the camera→fragment ray length inside that slab and uses `1 - exp(-density * length)`. Zooming out lengthens the path; it does not paint the whole mesh one gray. The Fog checkbox writes `uFogOn`. The shadow frustum is fitted to the same tile. Hemisphere 0.42 keeps the shadows dark. `PCFShadowMap` at 8192 filters the texel edges.
+After load, `setTerrainBlock` sets the fog slab to the tile: XZ = ±half extent, Y = `0` to the cube top `zmax - zmin + 55`. For each fragment the shader measures the camera→fragment ray length inside that slab and uses `1 - exp(-density * length)`. Zooming out lengthens the path; it does not paint the whole mesh one gray. The Fog checkbox writes `uFogOn`. The shadow frustum is fitted to the same tile. Hemisphere 0.82 fills the shadowed sides. `PCFShadowMap` at 8192 filters the texel edges.
 
-`setSun(time)` places the light and glow on world compass axes: `+X` east, `+Z` south. Morning is south-east at low elevation `(1, 0.42, 1)`. Midday is south on the horizon `(0, 0.18, 1)`. Evening is south-west at low elevation `(-1, 0.42, 1)`. The sun stays at 5000 m and ignores fog. The glow sprite fades into the sky with no hard edge. Glow size scales with distance so the disk keeps the same apparent size as the old 980 m / 420 m sprite. Shadow camera far is `sunDist + 4000`.
+`setSun(time)` places the light and glow on world compass axes: `+X` east, `+Z` south. Morning is east at low elevation `(1, 0.42, 0)`. Midday is south `(0, 0.35, 0.55)`. Evening is west at low elevation `(-1, 0.42, 0)`. The sun stays at 5000 m and ignores fog. The glow sprite fades into the sky with no hard edge. Glow size scales with distance so the disk keeps the same apparent size as the old 980 m / 420 m sprite. Shadow camera far is `sunDist + 4000`.
 
 ### Debug
 
@@ -353,7 +353,7 @@ Method:
 
 Portrait debug layout is 2fr canvas over 1fr log. Landscape is 1fr log beside 2fr canvas.
 
-Each load step is its own paragraph: timestamped heading, indented facts, ceiling-second duration. Facts include load key, user agent, origin, JS heap when `performance.memory` exists, stash read/write/evict, DTM/DSM tile URLs, tiles/windows/grid/z, holes only if nonzero, coverage trim only if trimmed, crop size, forest WFS URL and feature/mask counts, ortho tile zoom/range/count and size, building/water GPKG URLs, worker HEAD/GET Range facts, `bytesRead`, RTree depth/level counts and ids, nDOM raw/smooth max and ≥2.5 m cells, detect forest/height/peak/kind counts, per-building gable/flat numbers and roof axis, and mesh sizes. A complete stash hit logs `gpkg skipped`.
+Each load step is its own paragraph: timestamped heading, indented facts, ceiling-second duration. Facts include load key, user agent, origin, JS heap when `performance.memory` exists, stash read/write/evict, DTM/DSM tile URLs, tiles/windows/grid/z, holes only if nonzero, coverage trim only if trimmed, crop size, forest WFS URL and feature/mask counts, ortho tile zoom/range/count and size, building/water GPKG URLs, worker HEAD/GET Range facts, `bytesRead` in MB, stash sizes in MB, RTree depth/level counts and ids, nDOM raw/smooth max and ≥2.5 m cells, detect forest/height/peak/kind counts, per-building gable/flat numbers and roof axis, and mesh sizes. A complete stash hit logs `gpkg skipped`.
 
 ## Load workflow (`loadTerrain` in `src/main.js`)
 
@@ -733,7 +733,7 @@ Concept: the terrain is a regular heightfield mesh, not a TIN. Colour is the ort
 
 There is one vertex per 1 m sample, so a 500 m window is 501×501 = 251001 vertices before crop. A 2000 m window is 2001×2001, about 4 million vertices.
 
-`createOrthoTexture` (`src/terrain/drape.js`) builds a `DataTexture` from the ortho `ImageData`. `colorSpace` is sRGB, `flipY` is false so V=0 stays the north edge.
+`createOrthoTexture` (`src/terrain/drape.js`) builds a `DataTexture` from the ortho `ImageData`. `colorSpace` is sRGB, `flipY` is false so V=0 stays the north edge. The terrain shader multiplies the draped ortho by `1.12` and clamps to 1. Tree and building samples still use the raw ortho RGB.
 
 The terrain receives shadows and does not cast them. Trees and buildings cast. The visible sun glow does not.
 

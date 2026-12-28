@@ -6,7 +6,7 @@ import {
   ringToLocalGk,
   rowsFromExec,
 } from "./gpkg.js";
-import { debugDetail } from "../ui/debug.js";
+import { debugDetail, debugMb } from "../ui/debug.js";
 
 const GPKG_URL =
   "https://data.bev.gv.at/download/DLM/DLM_20260323/DLM_5000_BODENBEDECKUNG_20260323.gpkg";
@@ -23,7 +23,7 @@ export async function loadWaterPolygons(hf) {
   debugDetail(GPKG_URL);
   const vfs = await openWaterDb();
   const { db } = vfs;
-  debugDetail(`bytesRead ${await vfs.worker.bytesRead}`);
+  debugDetail(`bytesRead ${debugMb(await vfs.worker.bytesRead)}`);
   const ids = await queryRtreeIds(
     db,
     "rtree_BOD_5300_WASSER_F_geom_node",
@@ -60,6 +60,6 @@ export async function loadWaterPolygons(hf) {
   debugDetail(`rtree ${ids.length}`);
   debugDetail(`kept ${waters.length}`);
   debugDetail(`skipped ${skipped}`);
-  debugDetail(`bytesRead ${await vfs.worker.bytesRead}`);
+  debugDetail(`bytesRead ${debugMb(await vfs.worker.bytesRead)}`);
   return waters;
 }

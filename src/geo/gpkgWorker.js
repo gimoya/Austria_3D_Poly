@@ -35,8 +35,12 @@ function fileLabel(url) {
   }
 }
 
+function mb(bytes) {
+  return `${(Number(bytes) / 1048576).toFixed(2)} MB`;
+}
+
 function summary(file) {
-  return `gpkg summary ${file} head ${stats.head} get ${stats.get} 206 ${stats.status206} 200 ${stats.status200} other ${stats.other} bytes ${stats.bytes} maxBody ${stats.maxBody} fullBody ${stats.fullBody}`;
+  return `gpkg summary ${file} head ${stats.head} get ${stats.get} 206 ${stats.status206} 200 ${stats.status200} other ${stats.other} bytes ${mb(stats.bytes)} maxBody ${mb(stats.maxBody)} fullBody ${stats.fullBody}`;
 }
 
 function parseRange(range) {
@@ -92,8 +96,9 @@ XMLHttpRequest.prototype.send = function (...args) {
     const length = header(this, "content-length");
     const acceptRanges = header(this, "accept-ranges");
     const encoding = header(this, "content-encoding");
+    const lengthLabel = length === "none" ? "none" : mb(length);
     post(
-      `gpkg HEAD ${file} status ${this.status} length ${length} accept-ranges ${acceptRanges} encoding ${encoding}`,
+      `gpkg HEAD ${file} status ${this.status} length ${lengthLabel} accept-ranges ${acceptRanges} encoding ${encoding}`,
     );
     if (this.status < 200 || this.status >= 300) {
       fail(file, `GPKG HEAD status ${this.status}.`);
@@ -127,7 +132,7 @@ XMLHttpRequest.prototype.send = function (...args) {
     if (interesting) {
       getLogged++;
       post(
-        `gpkg GET ${file} status ${this.status} range ${this.__gpkgRange || "none"} body ${body} content-range ${header(this, "content-range")}${this.status === 200 ? " FULL BODY" : ""}`,
+        `gpkg GET ${file} status ${this.status} range ${this.__gpkgRange || "none"} body ${mb(body)} content-range ${header(this, "content-range")}${this.status === 200 ? " FULL BODY" : ""}`,
       );
       post(summary(file));
     }

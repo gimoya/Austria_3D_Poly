@@ -21,9 +21,9 @@ export function mountPanel(root, state, handlers) {
       <label>Fog <input id="showFog" type="checkbox" ${state.showFog ? "checked" : ""} /></label>
       <h2>Sun</h2>
       <label>Time <select id="sunTime">
-        <option value="morning"${state.sunTime === "morning" ? " selected" : ""}>Morning (south-east)</option>
+        <option value="morning"${state.sunTime === "morning" ? " selected" : ""}>Morning (east)</option>
         <option value="midday"${state.sunTime === "midday" ? " selected" : ""}>Midday (south)</option>
-        <option value="evening"${state.sunTime === "evening" ? " selected" : ""}>Evening (south-west)</option>
+        <option value="evening"${state.sunTime === "evening" ? " selected" : ""}>Evening (west)</option>
       </select></label>
       <button id="reload">Load terrain</button>
       <p class="hint">Left-drag orbits, right-drag pans, wheel zooms.</p>
