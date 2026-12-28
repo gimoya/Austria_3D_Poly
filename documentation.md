@@ -26,7 +26,7 @@ Data sources and what they contribute:
 | --- | --- | --- |
 | BEV ALS | DTM 1 m COG | ground height, terrain mesh, water plane, building base |
 | BEV ALS | DSM 1 m COG | surface height; with DTM gives nDOM |
-| BEV DOP | ortho WMS | terrain texture, building colour, tree crown tint |
+| basemap.at | Orthofoto 30 cm tiles | terrain texture, building colour, tree crown tint |
 | BFW / INSPIRE | land-use WFS | forest mask |
 | BEV DLM | buildings GeoPackage | footprints and heights |
 | BEV DLM | water GeoPackage | water polygons |
@@ -63,7 +63,8 @@ Concept: the UI speaks lon/lat, the ALS rasters and the 500 m grid live in Austr
 | Space | Use |
 | --- | --- |
 | WGS84 lon/lat | UI pick, OSM picker |
-| EPSG:3035 LAEA | 500 m hit grid, BEV ALS tiles, forest WFS bbox, ortho WMS |
+| EPSG:3035 LAEA | 500 m hit grid, BEV ALS tiles, forest WFS bbox, ortho warp target |
+| EPSG:3857 Web Mercator | basemap.at ortho tiles |
 | EPSG:31255 GK Central | DLM GeoPackages (buildings, water) |
 | Local scene | metres, origin at heightfield centre |
 
@@ -352,7 +353,7 @@ Method:
 
 Portrait debug layout is 2fr canvas over 1fr log. Landscape is 1fr log beside 2fr canvas.
 
-Each load step is its own paragraph: timestamped heading, indented facts, ceiling-second duration. Facts include load key, user agent, origin, JS heap when `performance.memory` exists, stash read/write/evict, DTM/DSM tile URLs, tiles/windows/grid/z, holes only if nonzero, coverage trim only if trimmed, crop size, forest WFS URL and feature/mask counts, ortho WMS URL and size, building/water GPKG URLs, worker HEAD/GET Range facts, `bytesRead`, RTree depth/level counts and ids, nDOM raw/smooth max and ≥2.5 m cells, detect forest/height/peak/kind counts, per-building gable/flat numbers and roof axis, and mesh sizes. A complete stash hit logs `gpkg skipped`.
+Each load step is its own paragraph: timestamped heading, indented facts, ceiling-second duration. Facts include load key, user agent, origin, JS heap when `performance.memory` exists, stash read/write/evict, DTM/DSM tile URLs, tiles/windows/grid/z, holes only if nonzero, coverage trim only if trimmed, crop size, forest WFS URL and feature/mask counts, ortho tile zoom/range/count and size, building/water GPKG URLs, worker HEAD/GET Range facts, `bytesRead`, RTree depth/level counts and ids, nDOM raw/smooth max and ≥2.5 m cells, detect forest/height/peak/kind counts, per-building gable/flat numbers and roof axis, and mesh sizes. A complete stash hit logs `gpkg skipped`.
 
 ## Load workflow (`loadTerrain` in `src/main.js`)
 
@@ -385,7 +386,7 @@ Forest, ortho, buildings, water and nDOM do not depend on each other. After the 
 
 ### Stash hit vs miss
 
-A complete stash hit **does not** re-run forest WFS, ortho WMS, DLM queries, nDOM, or detection. Tree kind/height changes in `detect.js` stay invisible until the stash key misses or the record is incomplete.
+A complete stash hit **does not** re-run forest WFS, ortho tiles, DLM queries, nDOM, or detection. Tree kind/height changes in `detect.js` stay invisible until the stash key misses or the record is incomplete.
 
 A DTM/DSM-only hit reuses the cropped 1 m heightfields and continues with forest, ortho, buildings, water, and detection. That happens when a previous load stored the rasters and then failed later.
 
@@ -406,7 +407,7 @@ A complete hit reconstructs ortho with `orthoFromImage(fineDtm, ImageData)`. Bui
 7. `writeView` of the complete record
 8. `applyLoadedView`
 
-DTM is loaded before DSM because coverage crop is computed from the DTM. DSM is cropped to the same bounds so nDOM stays aligned. The early stash is intentional: TIFF download is the slow, failure-prone step, and a later WFS/WMS/GPKG error should not force another ALS fetch.
+DTM is loaded before DSM because coverage crop is computed from the DTM. DSM is cropped to the same bounds so nDOM stays aligned. The early stash is intentional: TIFF download is the slow, failure-prone step, and a later WFS/tile/GPKG error should not force another ALS fetch.
 
 Display terrain, trees, buildings, and water all use the cropped 1 m DTM.
 
@@ -508,32 +509,37 @@ The scanline test is in LAEA metres, same CRS as the DTM cell centres. A cell is
 
 ## Orthophoto (`src/geo/ortho.js`)
 
-Concept: the terrain colour comes from the BEV orthophoto, not from elevation tinting. One WMS GetMap covers the whole cropped window. The terrain mesh drapes that image as a texture. Buildings and trees still sample the same image.
+Concept: the terrain colour comes from the basemap.at orthophoto, not from elevation tinting. The loader fetches the z19 Web Mercator tiles that cover the cropped window, then warps them onto the LAEA heightfield image. The terrain mesh drapes that image as a texture. Buildings and trees still sample the same image.
 
-WMS GetMap:
+Tile URL:
 
 ```text
-https://kataster.bev.gv.at/ortho/ows
-LAYERS=bev:RGB
-CRS=EPSG:3035
-WIDTH=HEIGHT=min(8192, round(extent / 0.2))
-FORMAT=image/jpeg
+https://mapsneu.wien.gv.at/basemap/bmaporthofoto30cm/normal/google3857/{z}/{y}/{x}.jpeg
+z = 19
+tile = 256×256 JPEG
 ```
 
-WMS 1.3.0 + EPSG:3035 bbox order is `minNorth,minEast,maxNorth,maxEast`. That axis order is easy to get wrong; a swapped bbox returns a wrong or empty image. The loader also rejects a non-image content type.
+The path order is `{z}/{y}/{x}`. A missing tile, a non-image body, or a size other than 256×256 throws.
 
 Method:
 
-1. Request a JPEG at 20 cm per pixel, capped at 8192, for the heightfield bbox.
-2. Decode with `createImageBitmap`, reject a size mismatch, draw to a canvas, read `ImageData`.
-3. `orthoFromImage` returns `{ sample, image }`. `sample(x,z)` maps local XZ to pixel UV and bilinear-reads RGB in 0–1.
+1. Convert the four heightfield corners from EPSG:3035 to WGS84, then to z19 pixels. Fetch every tile in that range, padded by one tile for bilinear sampling. At most 32 tile requests run at once.
+2. For each tile, project the three tile corners mercator → WGS84 → LAEA → output pixels and draw the tile with that affine transform.
+3. Read the canvas as `ImageData`.
+4. `orthoFromImage` returns `{ sample, image }`. `sample(x,z)` maps local XZ to pixel UV and bilinear-reads RGB in 0–1.
+
+Output size stays:
+
+```text
+WIDTH=HEIGHT=min(8192, round(extent / 0.2))
+```
 
 ```text
 u = (x + extentX/2) / extentX * (width  - 1)
 v = (z + extentZ/2) / extentZ * (height - 1)
 ```
 
-A 500 m tile requests 2500 px. A 2000 m tile hits the 8192 cap, about 0.24 m per pixel. Buildings and trees reuse the same sampler. The raw `image` is what the stash stores. A complete hit whose ortho is smaller than `orthoPixelSize` is treated as incomplete, so an old 1024 image is fetched again.
+A 500 m tile writes 2500 px. A 2000 m tile hits the 8192 cap, about 0.24 m per pixel. Buildings and trees reuse the same sampler. The raw `image` is what the stash stores. A complete hit whose ortho is smaller than `orthoPixelSize` is treated as incomplete, so an old 1024 image is fetched again.
 
 ## DLM GeoPackages (`src/geo/gpkg.js`, `gpkgWorker.js`)
 
@@ -961,7 +967,7 @@ picker/panel
 | `src/geo/bev.js` | CRS, 500 m grid, ALS COG read, crop |
 | `src/geo/stash.js` | IndexedDB view cache |
 | `src/geo/forest.js` | BFW/INSPIRE forest mask |
-| `src/geo/ortho.js` | BEV ortho WMS |
+| `src/geo/ortho.js` | basemap.at ortho tiles, warp to LAEA |
 | `src/geo/buildings.js` | DLM buildings query |
 | `src/geo/water.js` | DLM water query |
 | `src/geo/gpkg.js` | HTTP GeoPackage, WKB, RTree |

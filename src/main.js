@@ -112,8 +112,9 @@ function errorLabel(err) {
   if (message.startsWith("Cropped BEV bounds")) return ["Coverage", "cropped bounds fall outside the loaded grid"];
   if (message.startsWith("Gaps in the cropped")) return ["Coverage", "gaps in the cropped DTM grid"];
   if (message.startsWith("Forest WFS failed")) return ["Forest", "forest WFS request failed"];
-  if (message.startsWith("Ortho WMS failed")) return ["Ortho", "orthophoto request failed"];
-  if (message.startsWith("Ortho WMS did not return")) return ["Ortho", "orthophoto response was not an image"];
+  if (message.startsWith("Ortho tile failed")) return ["Ortho", "orthophoto tile request failed"];
+  if (message.startsWith("Ortho tile did not return")) return ["Ortho", "orthophoto tile response was not an image"];
+  if (message.startsWith("Ortho tile")) return ["Ortho", "orthophoto tile was invalid"];
   if (message.includes("has no object height")) return ["Buildings", "building has no object height"];
   if (message.includes("has empty geometry")) return ["Geometry", "feature has empty geometry"];
   if (message.includes("degenerate ring")) return ["Geometry", "feature ring is degenerate"];
