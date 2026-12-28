@@ -620,7 +620,7 @@ A cell is a candidate only if all of these hold:
 - forest mask is 1
 - smoothed height ≥ **2.5 m**
 - smoothed height ≤ **50 m** (taller peaks are poles, antennas, and similar)
-- it is a local maximum in radius **4**, i.e. a 9×9 window
+- it is a local maximum in radius **3**, i.e. a 7×7 window
 - it is at least 4 cells from the grid border, so that window is complete
 
 `isLocalMax` rejects the cell if any neighbour is higher. If a neighbour has the same height, the cell with smaller `j`, then smaller `i`, wins. A flat plateau therefore yields one peak, not a blob of duplicates.

@@ -80,7 +80,7 @@ export async function detectTrees(hf, ndom, forestMask) {
     throw new Error("Tree detection requires a 1 m grid.");
   }
   const trees = [];
-  const radius = 4;
+  const radius = 3;
   let forestCells = 0;
   let heightPass = 0;
   let tooTall = 0;
