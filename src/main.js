@@ -39,6 +39,8 @@ import {
   debugBreak,
   debugClear,
   debugDetail,
+  debugLoadSize,
+  debugLoadSizeReset,
   debugLog,
   debugMemory,
   debugTimed,
@@ -253,6 +255,7 @@ async function applyLoadedView({
 
 async function loadTerrain() {
   debugClear();
+  debugLoadSizeReset();
   const t0 = performance.now();
   try {
     if (!EXTENTS_M.includes(state.sizeM)) {
@@ -291,6 +294,7 @@ async function loadTerrain() {
       debugDetail("stash complete");
       debugDetail("gpkg skipped");
       debugMemory("stash hit");
+      debugDetail(`size ${debugLoadSize()}`);
       debugDetail(`${Math.ceil((performance.now() - t0) / 1000)} s`);
       return;
     }
@@ -414,6 +418,7 @@ async function loadTerrain() {
     debugBreak();
     debugLog("Load");
     debugDetail("fresh");
+    debugDetail(`size ${debugLoadSize()}`);
     debugDetail(`${Math.ceil((performance.now() - t0) / 1000)} s`);
   } catch (err) {
     console.error(err);

@@ -1,3 +1,5 @@
+import { debugAddLoadBytes } from "../ui/debug.js";
+
 export async function withFetchProgress(work) {
   const orig = window.fetch;
 
@@ -22,6 +24,7 @@ export async function withFetchProgress(work) {
     if (got !== total) {
       throw new Error(`TIFF response length ${got} != Content-Length ${total}.`);
     }
+    debugAddLoadBytes(got);
     const body = new Uint8Array(got);
     let offset = 0;
     for (const chunk of chunks) {

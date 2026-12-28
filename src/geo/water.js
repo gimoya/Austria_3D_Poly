@@ -6,7 +6,7 @@ import {
   ringToLocalGk,
   rowsFromExec,
 } from "./gpkg.js";
-import { debugDetail, debugMb } from "../ui/debug.js";
+import { debugAddLoadBytes, debugDetail, debugMb } from "../ui/debug.js";
 
 const GPKG_URL =
   "https://data.bev.gv.at/download/DLM/DLM_20260323/DLM_5000_BODENBEDECKUNG_20260323.gpkg";
@@ -21,6 +21,7 @@ function openWaterDb() {
 
 export async function loadWaterPolygons(hf) {
   debugDetail(GPKG_URL);
+  const before = dbPromise ? await (await dbPromise).worker.bytesRead : 0;
   const vfs = await openWaterDb();
   const { db } = vfs;
   debugDetail(`bytesRead ${debugMb(await vfs.worker.bytesRead)}`);
@@ -32,6 +33,7 @@ export async function loadWaterPolygons(hf) {
   if (!ids.length) {
     debugDetail("rtree 0");
     debugDetail("kept 0");
+    debugAddLoadBytes((await vfs.worker.bytesRead) - before);
     return [];
   }
   const placeholders = ids.map(() => "?").join(",");
@@ -61,5 +63,6 @@ export async function loadWaterPolygons(hf) {
   debugDetail(`kept ${waters.length}`);
   debugDetail(`skipped ${skipped}`);
   debugDetail(`bytesRead ${debugMb(await vfs.worker.bytesRead)}`);
+  debugAddLoadBytes((await vfs.worker.bytesRead) - before);
   return waters;
 }

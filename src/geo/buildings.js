@@ -6,7 +6,7 @@ import {
   ringToLocalGk,
   rowsFromExec,
 } from "./gpkg.js";
-import { debugDetail, debugMb } from "../ui/debug.js";
+import { debugAddLoadBytes, debugDetail, debugMb } from "../ui/debug.js";
 
 const GPKG_URL =
   "https://data.bev.gv.at/download/DLM/DLM_20260323/DLM_8000_BAUWERK_20260323.gpkg";
@@ -20,6 +20,7 @@ function openBuildingsDb() {
 
 export async function loadBuildings(hf) {
   debugDetail(GPKG_URL);
+  const before = dbPromise ? await (await dbPromise).worker.bytesRead : 0;
   const vfs = await openBuildingsDb();
   const { db } = vfs;
   debugDetail(`bytesRead ${debugMb(await vfs.worker.bytesRead)}`);
@@ -31,6 +32,7 @@ export async function loadBuildings(hf) {
   if (!ids.length) {
     debugDetail("rtree 0");
     debugDetail("kept 0");
+    debugAddLoadBytes((await vfs.worker.bytesRead) - before);
     return [];
   }
   const placeholders = ids.map(() => "?").join(",");
@@ -62,5 +64,6 @@ export async function loadBuildings(hf) {
   debugDetail(`rtree ${ids.length}`);
   debugDetail(`kept ${buildings.length}`);
   debugDetail(`bytesRead ${debugMb(await vfs.worker.bytesRead)}`);
+  debugAddLoadBytes((await vfs.worker.bytesRead) - before);
   return buildings;
 }

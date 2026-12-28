@@ -1,6 +1,6 @@
 import { wgs84ToLaea } from "./bev.js";
 import { extentX, extentZ } from "../terrain/heightfield.js";
-import { debugDetail } from "../ui/debug.js";
+import { debugAddLoadBytes, debugDetail } from "../ui/debug.js";
 import { yieldIfDue } from "../ui/yieldUi.js";
 
 const WFS =
@@ -53,7 +53,9 @@ async function fetchForestFeatures(minX, minY, maxX, maxY) {
     if (!res.ok) {
       throw new Error(`Forest WFS failed (${res.status}).`);
     }
-    const geojson = await res.json();
+    const buf = await res.arrayBuffer();
+    debugAddLoadBytes(buf.byteLength);
+    const geojson = JSON.parse(new TextDecoder().decode(buf));
     if (!Array.isArray(geojson.features)) {
       throw new Error("Forest WFS returned no feature list.");
     }

@@ -52,6 +52,20 @@ export function debugMb(bytes) {
   return `${(Number(bytes) / 1048576).toFixed(2)} MB`;
 }
 
+let loadBytes = 0;
+
+export function debugLoadSizeReset() {
+  loadBytes = 0;
+}
+
+export function debugAddLoadBytes(bytes) {
+  loadBytes += Number(bytes);
+}
+
+export function debugLoadSize() {
+  return debugMb(loadBytes);
+}
+
 export function debugMemory(label) {
   if (!isDebugMode()) return;
   const parts = [label];

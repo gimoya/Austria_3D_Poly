@@ -1,6 +1,6 @@
 import proj4 from "proj4";
 import { extentX, extentZ } from "../terrain/heightfield.js";
-import { debugDetail } from "../ui/debug.js";
+import { debugAddLoadBytes, debugDetail } from "../ui/debug.js";
 import { yieldIfDue, yieldToUi } from "../ui/yieldUi.js";
 
 const EPSG_3035 =
@@ -102,7 +102,9 @@ async function fetchTile(x, y) {
   if (!type.includes("image")) {
     throw new Error(`Ortho tile did not return an image ${TILE_Z}/${y}/${x}.`);
   }
-  return res.blob();
+  const blob = await res.blob();
+  debugAddLoadBytes(blob.size);
+  return blob;
 }
 
 async function fetchTiles(jobs) {
