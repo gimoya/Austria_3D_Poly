@@ -90,6 +90,28 @@ export function pointInPolygon(x, z, rings) {
   return true;
 }
 
+function distPointToSegment(px, pz, ax, az, bx, bz) {
+  const dx = bx - ax;
+  const dz = bz - az;
+  const len2 = dx * dx + dz * dz;
+  if (len2 === 0) return Math.hypot(px - ax, pz - az);
+  let t = ((px - ax) * dx + (pz - az) * dz) / len2;
+  t = Math.max(0, Math.min(1, t));
+  return Math.hypot(px - (ax + t * dx), pz - (az + t * dz));
+}
+
+export function distanceToPolygonBoundary(x, z, rings) {
+  let minD = Infinity;
+  for (const ring of rings) {
+    const pts = openRing(ring);
+    for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+      const d = distPointToSegment(x, z, pts[j].x, pts[j].z, pts[i].x, pts[i].z);
+      if (d < minD) minD = d;
+    }
+  }
+  return minD;
+}
+
 export function polygonBounds(rings) {
   let minX = Infinity;
   let maxX = -Infinity;

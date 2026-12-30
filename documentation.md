@@ -6,25 +6,25 @@ This file is for later fixes and tweaks. It describes the concepts first, then t
 
 ## Concept
 
-The app never loads “Austria”. It loads one square window on a fixed 500 m national grid, always at 1 m sampling.
+The app never loads “Austria”. It loads one square window on a fixed LAEA grid whose cell size is the chosen extent, always at 1 m sampling.
 
-1. The user picks a WGS84 point.
-2. That point is projected to EPSG:3035 and snapped down to the 500 m cell that contains it. That cell is the **hit cell**.
-3. The chosen extent is built from whole 500 m cells around the hit cell: 1×1, 2×2, 3×3 or 4×4.
+1. The user picks a grid cell on the map.
+2. That cell is the `sizeM` square in EPSG:3035 that contains the pick. That square is the **hit cell**.
+3. The loaded window is that hit cell: 500, 1000, 1500 or 2000 m on a side.
 4. BEV DTM and DSM are sampled onto a 1 m grid covering that window.
 5. Forest polygons decide where trees may exist. nDOM = DSM − DTM decides height and kind.
 6. Ortho, buildings and water are fetched for the same window.
 7. Meshes are built in a local metre frame whose origin is the window centre. Y is elevation minus the lowest DTM sample.
 
-The 500 m cell is the unit of identity. Two clicks inside the same hit cell are the same 500 m view, and the same stash key. Changing extent keeps the same hit cell and grows the window from it.
+The hit cell is the unit of identity. Two clicks inside the same extent cell are the same view, and the same stash key. Changing extent snaps to the extent-sized cell that contains the stored lat/lon.
 
-There is no coarse display grid. Detection, terrain, trees, buildings and water all use the cropped 1 m DTM.
+There is no coarse display grid. Detection uses the cropped 1 m DTM. Display terrain, trees, buildings and sidewalls use that grid after water bowls are carved. Water surfaces drape the uncarved DTM.
 
 Data sources and what they contribute:
 
 | Source | Product | Role |
 | --- | --- | --- |
-| BEV ALS | DTM 1 m COG | ground height, terrain mesh, water plane, building base |
+| BEV ALS | DTM 1 m COG | ground height, terrain mesh, water surface, building base |
 | BEV ALS | DSM 1 m COG | surface height; with DTM gives nDOM |
 | basemap.at | Orthofoto 30 cm tiles | terrain texture, building colour, tree crown tint |
 | BFW / INSPIRE | land-use WFS | forest mask |
@@ -63,21 +63,21 @@ Concept: the UI speaks lon/lat, the ALS rasters and the 500 m grid live in Austr
 | Space | Use |
 | --- | --- |
 | WGS84 lon/lat | UI pick, OSM picker |
-| EPSG:3035 LAEA | 500 m hit grid, BEV ALS tiles, forest WFS bbox, ortho warp target |
+| EPSG:3035 LAEA | extent hit grid, BEV ALS tiles, forest WFS bbox, ortho warp target |
 | EPSG:3857 Web Mercator | basemap.at ortho tiles |
 | EPSG:31255 GK Central | DLM GeoPackages (buildings, water) |
 | Local scene | metres, origin at heightfield centre |
 
 `proj4` definitions live in `src/geo/bev.js`. Helpers: `wgs84ToLaea`, `laeaToGkCentral`, `gkCentralToLaea`.
 
-The 500 m snap is done in EPSG:3035, not in lon/lat. Lon/lat degrees are not metres, so a 500 m cell would not be square there. A “cell” is an axis-aligned square in LAEA:
+The snap is done in EPSG:3035, not in lon/lat. Lon/lat degrees are not metres, so a cell would not be square there. A “cell” is an axis-aligned square in LAEA, sized to the current extent:
 
 ```text
-hitE = floor(east  / 500) * 500
-hitN = floor(north / 500) * 500
+hitE = floor(east  / sizeM) * sizeM
+hitN = floor(north / sizeM) * sizeM
 ```
 
-The hit cell occupies `[hitE, hitE+500) × [hitN, hitN+500)`.
+The hit cell occupies `[hitE, hitE+sizeM) × [hitN, hitN+sizeM)`.
 
 Transform chain for a DLM ring:
 
@@ -92,7 +92,7 @@ Local axes (`src/terrain/heightfield.js`, `src/geo/gpkg.js` `ringToLocalGk`):
 
 - `x` = east − `centerEast` (east positive)
 - `z` = `centerNorth` − north (south positive)
-- `y` = elevation − `hf.zmin` (lowest DTM sample of the loaded mesh is y = 0)
+- `y` = elevation − `hf.zmin` (lowest uncarved DTM sample is y = 0; water bowls can go below that)
 
 Y is shifted so the mesh sits near the origin. Absolute alpine elevations around 2000 m would otherwise put the camera and shadow frustum far from the default Three.js ranges. Water, trees and buildings use the same `zmin` shift.
 
@@ -116,7 +116,7 @@ zmin, zmax, originEast, originNorth, centerEast, centerNorth
 
 Grid row `j = 0` is the north edge (`originNorth`). Column `i = 0` is the west edge (`originEast`). Increasing `j` walks south, which is increasing local `z`.
 
-## 500 m quadrants and extents (`src/geo/bev.js`)
+## Extent grid (`src/geo/bev.js`)
 
 ```text
 GRID_M     = 500
@@ -125,87 +125,29 @@ DATASET    = 20250915
 TILE_M     = 50000
 ```
 
-The picker does **not** draw this grid. Snapping happens later in `hitCell` / `bevExtent`.
+The picker draws the LAEA grid for the current `sizeM`. A click selects that extent cell. `bevExtent` loads exactly that square.
 
-### How a window is grown
-
-`bevExtent(lat, lon, sizeM)`:
+`hitCell(lat, lon, sizeM)` snaps in EPSG:3035. `bevExtent(lat, lon, sizeM)`:
 
 ```text
-cells  = sizeM / 500          # 1, 2, 3 or 4 cells per edge
-before = floor((cells - 1) / 2)
-minX   = hitE - before * 500
-minY   = hitN - before * 500
-maxX   = minX + sizeM
-maxY   = minY + sizeM
+minX = hitE
+minY = hitN
+maxX = hitE + sizeM
+maxY = hitN + sizeM
 ```
 
-`before` is how many 500 m cells are taken west and south of the hit cell. The rest of the edge is the hit cell plus cells to the east and north.
+Worked example, default site `47.245083, 11.418067`:
 
-| sizeM | cells/edge | 500 m blocks | before | after east/north |
-| --- | --- | --- | --- | --- |
-| 500 | 1 | 1 | 0 | 0 |
-| 1000 | 2 | 4 | 0 | 1 |
-| 1500 | 3 | 9 | 1 | 1 |
-| 2000 | 4 | 16 | 1 | 2 |
+| sizeM | hitE | hitN | minX | maxX | minY | maxY | stash key |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 500 | 4428000 | 2682000 | 4428000 | 4428500 | 2682000 | 2682500 | `4428000,2682000,500,1` |
+| 1000 | 4428000 | 2682000 | 4428000 | 4429000 | 2682000 | 2683000 | `4428000,2682000,1000,1` |
+| 1500 | 4428000 | 2682000 | 4428000 | 4429500 | 2682000 | 2683500 | `4428000,2682000,1500,1` |
+| 2000 | 4428000 | 2682000 | 4428000 | 4430000 | 2682000 | 2684000 | `4428000,2682000,2000,1` |
 
-Growth order is **east, then north, then west/south**:
+The stash key uses the **hit cell**. A 1000 m view and a 500 m view of the same click are different keys because `sizeM` is in the key, and because the snap itself uses `sizeM`. Two clicks that fall in the same extent cell share that key.
 
-- 500 stays on the hit cell.
-- 1000 adds the east neighbour, the north neighbour, and the north-east corner. That is four 500 m cells. No west, no south.
-- 1500 then adds one cell on every side of the hit cell, including west and south. Hit cell is the centre.
-- 2000 keeps one cell west/south and adds a second cell east/north. Hit cell is **not** the centre.
-
-`H` is the hit cell. East is right, north is up.
-
-**500 — 1×1**
-
-```text
-H
-```
-
-**1000 — 2×2, fill E then N**
-
-```text
-H+N    NE
-H      H+E
-```
-
-Window: `[hitE, hitE+1000] × [hitN, hitN+1000]`.
-
-**1500 — 3×3, add W and S**
-
-```text
-NW     H+N    NE
-H-W    H      H+E
-SW     H-S    SE
-```
-
-Window: `[hitE-500, hitE+1000] × [hitN-500, hitN+1000]`.
-
-**2000 — 4×4, one more E and N**
-
-```text
-       H-W+2N   H+2N   H+E+2N  H+2E+2N
-       H-W+N    H+N    H+E+N   H+2E+N
-       H-W      H      H+E     H+2E
-       H-W-S    H-S    H+E-S   H+2E-S
-```
-
-Window: `[hitE-500, hitE+1500] × [hitN-500, hitN+1500]`.
-
-Worked example, default site `47.245083, 11.418067`, hit cell `E 4428000, N 2682000`:
-
-| sizeM | minX | maxX | minY | maxY | stash key |
-| --- | --- | --- | --- | --- | --- |
-| 500 | 4428000 | 4428500 | 2682000 | 2682500 | `4428000,2682000,500,1` |
-| 1000 | 4428000 | 4429000 | 2682000 | 2683000 | `4428000,2682000,1000,1` |
-| 1500 | 4427500 | 4429000 | 2681500 | 2683000 | `4428000,2682000,1500,1` |
-| 2000 | 4427500 | 4429500 | 2681500 | 2683500 | `4428000,2682000,2000,1` |
-
-The stash key uses the **hit cell**, not `minX`/`minY`. A 1000 m view and a 500 m view of the same click are different keys because `sizeM` is in the key. Two clicks that fall in the same 500 m cell share keys for every extent.
-
-`cx`/`cy` are the window centre in EPSG:3035. Local scene origin is that centre, which for 1000 m and 2000 m is **not** the centre of the hit cell.
+`cx`/`cy` are the window centre in EPSG:3035. Local scene origin is that centre.
 
 ## Scene graph
 
@@ -245,15 +187,18 @@ Toggle `#panel-toggle`: sits inside `#panel` and shows/hides `#panel-body` plus 
 
 | Control | State field | When it takes effect |
 | --- | --- | --- |
-| Top / N | — | Immediate. Calls `viewer.setCameraMode`, then `keepStartCameraAboveTerrain` |
 | Pick location | `lat`, `lon` | Updates coords only. Does **not** load |
 | Extent 500/1000/1500/2000 | `sizeM` | On **Load terrain** |
+| Load terrain | reads extent from the form | Full load / stash rebuild |
 | Steepness ° 0–90 | `slopeDeg` | Immediate shader uniform if a mesh is loaded |
 | Trees checkbox | `showTrees` | Immediate `trees.visible` |
 | Buildings checkbox | `showBuildings` | Immediate `buildings.visible` |
 | Fog checkbox | `showFog` | Immediate `viewer.setFogEnabled` |
 | Sun time | `sunTime` | Immediate `viewer.setSun` |
-| Load terrain | reads extent from the form | Full load / stash rebuild |
+| Top / N | — | Immediate. Calls `viewer.setCameraMode`, then `keepStartCameraAboveTerrain` |
+| Export GLB | — | Writes the current scene |
+
+**Load terrain** sits directly under Extent. **Scenery** holds steepness, trees, buildings, fog and sun. **View** holds Top / N and sits under Sun. That block stays `hidden` until the first successful mesh build, then `panel.setSceneryVisible(true)`. **Export GLB** sits under View.
 
 Terrain is always 1 m. There is no resolution control.
 
@@ -262,7 +207,7 @@ Defaults in `main.js`:
 ```text
 lat 47.245083, lon 11.418067
 sizeM 500, slopeDeg 50
-showTrees true, showBuildings true, showFog true
+showTrees true, showBuildings true, showFog false
 sunTime midday
 ```
 
@@ -274,21 +219,21 @@ Load validation:
 
 Method of a Load click: read `#sizeM` from the form, write it into `state`, then `loadTerrain()`. Lat/lon come from `state`, not from the form, because the picker writes them earlier.
 
-Changing extent or picking a new point does nothing until **Load terrain**. Steepness, Trees/Buildings, and the sun time select apply immediately. Slope does nothing if no terrain is loaded yet; the next mesh is created with the current `state.slopeDeg`.
+Changing extent or picking a new point does nothing until **Load terrain**. After the mesh exists, steepness, Trees/Buildings, fog and sun apply immediately.
 
 ### Location picker (`src/ui/picker.js`)
 
-Concept: picking is a modal map, not a click on the 3D view. The 3D canvas has no raycast picker.
+Concept: picking is a modal map of the LAEA grid for the current extent, not a free lat/lon click. The 3D canvas has no raycast picker.
 
 Method:
 
 1. Append `#picker` overlay and a Leaflet map centred on the current lat/lon, zoom 14, OSM tiles.
-2. Place a gold circle marker.
-3. Map click moves the marker and updates the coord text. It does not close the modal.
-4. **Use location** closes the map, removes the overlay, writes lat/lon into `state`, refreshes the panel.
+2. Draw every `sizeM` cell that overlaps the map view. Cell corners are LAEA squares projected to WGS84, so the grid is not axis-aligned on the OSM tiles.
+3. Map click runs `hitCell` with that `sizeM` and selects the cell. The gold fill is that square, which is also the load window.
+4. **Use cell** closes the map, writes the hit-cell centre lat/lon into `state`, refreshes the panel.
 5. **Cancel**, overlay click, or closing discards the pick.
 
-The marker is the raw click. The loaded window is the snapped 500 m block layout above. A click near a cell edge can therefore load a square whose visual centre is hundreds of metres from the marker, especially at 1000 m and 2000 m.
+`sizeM` comes from the panel extent select. 500 draws 500 m cells. 1000 / 1500 / 2000 draw 1000 / 1500 / 2000 m cells.
 
 ### Camera / mouse (`src/scene/viewer.js`)
 
@@ -391,9 +336,9 @@ A complete stash hit **does not** re-run forest WFS, ortho tiles, DLM queries, n
 
 A DTM/DSM-only hit reuses the cropped 1 m heightfields and continues with forest, ortho, buildings, water, and detection. That happens when a previous load stored the rasters and then failed later.
 
-To force redetect: change location to another 500 m cell, change extent, or delete the IndexedDB database `austria-3d-poly`.
+To force redetect: change location to another extent cell, change extent, or delete the IndexedDB database `austria-3d-poly`.
 
-Stash stores **detections and source data**, not Three.js meshes. Mesh tweaks in `trees.js`, `sidewalls.js`, `water.js`, `buildings.js`, materials, etc. apply on the next Load even on a stash hit, because `applyLoadedView` rebuilds meshes every time.
+Stash stores **detections and source data**, not Three.js meshes. Mesh tweaks in `trees.js`, `sidewalls.js`, `water.js`, `waterCarve.js`, `buildings.js`, materials, etc. apply on the next Load even on a stash hit, because `applyLoadedView` rebuilds meshes every time.
 
 A complete hit reconstructs ortho with `orthoFromImage(fineDtm, ImageData)`. Buildings and water polygons are already in local XZ, so they do not need the GeoPackage again.
 
@@ -410,7 +355,7 @@ A complete hit reconstructs ortho with `orthoFromImage(fineDtm, ImageData)`. Bui
 
 DTM is loaded before DSM because coverage crop is computed from the DTM. DSM is cropped to the same bounds so nDOM stays aligned. The early stash is intentional: TIFF download is the slow, failure-prone step, and a later WFS/tile/GPKG error should not force another ALS fetch.
 
-Display terrain, trees, buildings, and water all use the cropped 1 m DTM.
+Detection uses the cropped 1 m DTM. Display terrain, trees, buildings and sidewalls use the carved copy. Water drapes the uncarved DTM.
 
 Errors are caught in `loadTerrain`. `#status` shows `Error: <type> (<human label>)`. The raw message goes to `console.error` and the debug log as a `Load failed` paragraph. A failed load has no closing `Load` duration paragraph.
 
@@ -420,16 +365,17 @@ Concept: this is the only place that turns loaded data into GPU objects. Both st
 
 Disposes old objects, then:
 
-1. Terrain geometry from `natural` + ortho DataTexture
-2. Sidewalls from `natural`
-3. Water from `natural` + stashed/fetched polygons
-4. Trees from `natural` + detections (tree XZ is local; Y from `sampleHeight(natural, ...)`)
-5. Buildings from `natural` + polygons + ortho
-6. Apply Trees/Buildings visibility
-7. Reset camera as above
-8. Hide `#status`. Debug logs a `View` paragraph with extent and z range
+1. Carve water bowls into a copy of `natural`
+2. Terrain geometry from the carved grid + ortho DataTexture
+3. Sidewalls from the carved grid
+4. Water from uncarved `natural` + carved grid + stashed/fetched polygons
+5. Trees from the carved grid + detections (tree XZ is local; Y from `sampleHeight(carved, ...)`)
+6. Buildings from the carved grid + polygons + ortho
+7. Apply Trees/Buildings visibility
+8. Reset camera as above
+9. Hide `#status`. Debug logs a `View` paragraph with extent and z range
 
-`loadedHf` is set to `natural` so later camera lifts sample the same heightfield the mesh was built from.
+`loadedHf` stays the uncarved `natural` so camera lifts sit above the water surface, not the bowl floor. `loadedView.natural` is the carved grid so a GLB pack matches the terrain mesh.
 
 If coverage crop shrinks the tile, the debug view extents are the cropped size, not the requested `sizeM`.
 
@@ -770,7 +716,7 @@ Concept: the terrain mesh is an open sheet. Sidewalls close the four edges down 
 
 1. Find the lowest mesh Y and set `baseY = minY - 50`.
 2. Walk each edge north → east → south → west. Edge order is chosen so the strip faces outward.
-3. Push each edge sample 0.05 m outward, and push corner samples on both axes, so the skirt does not share the terrain-edge plane.
+3. Place each edge sample on the same XZ as the matching terrain-edge vertex, so the skirt top is the terrain rim.
 4. For each edge sample, emit four vertices at the same XZ:
    - top of terrain
    - soil bottom = `max(baseY, topY - 220)`
@@ -828,27 +774,42 @@ If the skirt is deeper than 220 m, the extra depth is the rock UV slice, not mor
 
 Changing layer constants needs a reload, not a shader tweak. Sidewall build is CPU-heavy on 1500/2000 m tiles because the canvas is filled per pixel. Debug timings on a 1000 m tile have shown this step taking longer than the terrain mesh itself.
 
+## Water bowls (`src/terrain/waterCarve.js`)
+
+Concept: ALS DTM over water is the water surface, not a bed. Display terrain is a copy of that grid with a bowl carved under every DLM water polygon, then the water mesh fills the bowl.
+
+Constants: depth `2` m, bank slope `45°`. On the 1 m grid that is `drop = min(2, distToShore)`.
+
+Method:
+
+1. Copy `hf.heights`. Keep the original `zmin` / `zmax`, so Y = 0 stays the uncarved lowest DTM sample. Bowl floors can sit below Y = 0.
+2. For each water polygon, reject rings with fewer than 4 points.
+3. For each 1 m cell, if the centre lies inside the **unclipped** rings (holes excluded), measure distance to the outer ring and any hole rings.
+4. Lower that cell by `min(2, dist)`. Overlapping polygons keep the larger drop.
+
+Distance uses the unclipped rings. The tile AABB is not a shore: a river or lake that continues past the sidewall stays 2 m deep at the cut. `clipPolygonToTerrain` is only for the water mesh.
+
+A channel narrower than 4 m never reaches the 2 m floor. The stash still stores the original ALS heights.
+
 ## Water (`src/struct/water.js`)
 
-Concept: DLM water is a 2D polygon. The app turns each polygon into one horizontal plane at a height estimated from the DTM under that polygon. There is no bathymetry and no shoreline blending.
+Concept: DLM water is a 2D polygon. After the bowl carve, each polygon becomes a draped surface on the uncarved DTM, so lakes follow their shore heights and rivers follow the channel.
 
 Method, for each polygon of each water feature:
 
 1. Reject rings with fewer than 4 points.
 2. Clip to the terrain AABB. If the outer ring clips away, skip.
-3. Estimate plane height:
-   - Walk the DTM cells whose bbox overlaps the polygon bounds.
-   - Keep cells whose centres lie inside the polygon.
-   - Take the median of those DTM heights.
-   - If no cell centre falls inside, sample the outer-ring centroid.
-4. Build `ShapeGeometry` from the clipped rings, rotate `-90°` around X so the shape lies in XZ.
-5. Set `mesh.position.y = height - hf.zmin + 0.25`.
+3. Densify every clipped edge that lies on the tile AABB to the 1 m terrain samples, so the water rim follows the same polyline as the sidewall and the cut face.
+4. Build `ShapeGeometry` from those rings, rotate `-90°` around X so the shape lies in XZ.
+5. For each vertex, `sampleHeight` the uncarved DTM and write `y = height - zmin + WATER_LIFT_M`. A vertex outside the grid throws.
 
-Median is used instead of mean so a few shoreline cells on a bank do not pull the plane up. The +0.25 m lift separates the plane from the terrain mesh. The renderer uses a logarithmic depth buffer so that gap still resolves at tile-scale view distances. DTM bumps above the median can still poke through the plane.
+`ShapeGeometry` vertices sit on the rings only. Interior water height is the triangulation across those shore/bank samples. `WATER_LIFT_M = -0.2` drops the surface 20 cm below the uncarved DTM.
 
-All water meshes share one material: colour `0x2f6f9a`, roughness 0.18, metalness 0.08, opacity 0.82, transparent. They receive shadows.
+Where a water polygon crosses a tile edge, a vertical cut face closes the ditch on the sidewall plane. Top Y is the same draped water height. Bottom Y is the carved bed. The strip is clipped to the unclipped rings, so a shore that crosses the edge stops at the polygon. The piece is then clipped again to where the lifted water is above the bed, because `-0.2` m puts the sheet under the bed until the bowl is deeper than 20 cm.
 
-Debug logs both the stashed feature count and the number of planes actually built. Those can differ when clipping drops a polygon that only grazed the tile.
+Top surfaces use colour `0x2f6f9a`, roughness 0.18, metalness 0.08, opacity 0.82, transparent. Cut faces use the same colour and the same shading, opacity `0.4`. They receive shadows.
+
+Debug logs both the stashed feature count and the number of water meshes actually built. Those can differ when clipping drops a polygon that only grazed the tile. A cut-face mesh is added when any tile edge crosses water.
 
 ## Buildings (`src/struct/buildings.js`)
 
@@ -889,7 +850,8 @@ Clip method: Sutherland–Hodgman against the four sides of `[-halfX, halfX] × 
 Other helpers:
 
 - `openRing` / close: DLM rings may or may not repeat the first point.
-- `pointInPolygon`: even-odd, outer minus holes. Water uses this when collecting DTM samples.
+- `pointInPolygon`: even-odd, outer minus holes. Bowl carve uses this to decide which cells drop.
+- `distanceToPolygonBoundary`: min distance from a point to any ring edge, holes included.
 - `polygonBounds`: AABB of the outer ring.
 - `shapeFromPolygon`: Three.js `Shape` lives in XY. Local Z is written as `-z` so that a later `rotateX(-90°)` lands the footprint on XZ with the original Z sign. Outer ring is forced CCW, holes CW.
 
@@ -952,6 +914,7 @@ picker/panel
     → detect
     → stash.write complete
     → applyLoadedView
+      → water bowl carve
       → heightfield + drape + material
       → sidewalls
       → water / trees / buildings
@@ -963,7 +926,7 @@ picker/panel
 | `src/scene/viewer.js` | Renderer, lights, fog, camera modes, orbit loop |
 | `src/scene/fog.js` | Slab fog inside the terrain block |
 | `src/ui/panel.js` | Control panel HTML and events |
-| `src/ui/picker.js` | OSM location modal |
+| `src/ui/picker.js` | OSM 500 m grid cell picker |
 | `src/ui/debug.js` | `#debug` log |
 | `src/geo/bev.js` | CRS, 500 m grid, ALS COG read, crop |
 | `src/geo/stash.js` | IndexedDB view cache |
@@ -975,6 +938,7 @@ picker/panel
 | `src/geo/gpkgWorker.js` | Worker + empty range check + Range debug posts |
 | `src/geo/fetchProgress.js` | TIFF window fetch length check |
 | `src/terrain/heightfield.js` | Local grid, sampling, terrain BufferGeometry |
+| `src/terrain/waterCarve.js` | 45° / 2 m bowls under water polygons |
 | `src/terrain/drape.js` | Ortho DataTexture |
 | `src/terrain/material.js` | Slope-based rock shader |
 | `src/terrain/rockTexture.js` | Procedural rock albedo |
@@ -982,8 +946,8 @@ picker/panel
 | `src/veg/detect.js` | nDOM, local maxima, kind |
 | `src/veg/trees.js` | Prototypes, alpine crown, instancing |
 | `src/struct/buildings.js` | Extruded walls + optional gable |
-| `src/struct/water.js` | Flat water planes |
-| `src/geom/polygon.js` | Clip, PIP, Three shapes |
+| `src/struct/water.js` | Draped water surfaces |
+| `src/geom/polygon.js` | Clip, PIP, shore distance, Three shapes |
 | `src/style.css` | Layout, panel, picker, debug |
 
 ## Tweak index
@@ -993,19 +957,18 @@ Use this when changing behaviour. After data-side detection changes, bust the st
 | Wanted change | Where | Stash? |
 | --- | --- | --- |
 | Default place / extent / slope | `state` in `src/main.js` | new key if place/extent changes |
-| Allowed extents or 500 m snap / growth | `GRID_M`, `EXTENTS_M`, `bevExtent` in `src/geo/bev.js` | keys change if snap/growth changes |
+| Allowed extents or extent-cell snap | `EXTENTS_M`, `hitCell`, `bevExtent` in `src/geo/bev.js` | keys change if snap changes |
 | ALS dataset date | `DATASET` in `src/geo/bev.js` | old rasters stay until key miss or DB delete |
 | DLM dataset date / tables / water codes | `src/geo/buildings.js`, `src/geo/water.js` | complete hits keep old vectors |
 | Forest source or forestry test | `src/geo/forest.js` | complete hits keep old mask |
 | Ortho resolution | `orthoPixelSize` in `loadOrtho` | undersized stash ortho is incomplete and fetched again |
 | Min tree height, max tree height 50 m, shrub cutoff, evergreen pointedness, search radius | `src/veg/detect.js` | complete hits keep old detections |
 | Stem length, crown shape, prototype height, alpine 60%, 5 m edge inset | `src/veg/trees.js` | Load rebuilds meshes |
-| Water lift / colour | `src/struct/water.js` | Load rebuilds meshes |
+| Water bowl depth / lift / colour / cut opacity | `BOWL_DEPTH_M` in `src/terrain/waterCarve.js`, `WATER_LIFT_M`, `WATER_CUT_OPACITY` and material in `src/struct/water.js` | Load rebuilds meshes |
 | Gable threshold | `rise > 1` and `eavesGableM > 0` in `src/struct/buildings.js` | Load rebuilds meshes |
 | Sidewall layers, stones, tile size, skirt depth | `src/terrain/sidewalls.js` | Load rebuilds meshes |
 | Rock-on-steep tile size / default slope | `ROCK_TILE_M`, panel default `slopeDeg` | slope is live; tile size needs reload |
 | Fog density / slab height / toggle, far plane, start camera offsets, 2 m clearance, sun time | `src/scene/fog.js`, `src/scene/viewer.js`, `keepStartCameraAboveTerrain` | no stash |
-| Water lift | `WATER_LIFT_M` in `src/struct/water.js` | Load rebuilds meshes |
 | Stash size / key | `src/geo/stash.js` | — |
 | Debug overlay | `#debug` hash, `src/ui/debug.js` | — |
 
@@ -1019,9 +982,11 @@ Use this when changing behaviour. After data-side detection changes, bust the st
 - Complete stash hits freeze detections. Mesh code changes still show up.
 - After the early DTM/DSM stash, a later load failure leaves a partial record. The next Load reuses those heightfields and retries forest onward.
 - Changing `DATASET` or DLM URLs does not invalidate existing stash keys. Old records keep serving until the DB is deleted or the key misses.
-- Water is a single median plane per polygon.
+- Water bowls are a visual 2 m carve. The ALS DTM is the water surface, not a measured bed.
+- Water surfaces use polygon-ring vertices only, draped on the uncarved DTM.
+- Water cut faces on the tile edge run from that draped surface down to the carved bed.
 - Shadow frustum ±220 m does not cover 1500/2000 m tiles.
-- 1000 m and 2000 m windows are not centred on the hit cell. The picker marker can sit well off the mesh centre.
-- A click near a 500 m cell edge still loads that whole cell, not a window centred on the click.
+- A picker click selects the whole extent cell, not a window centred on the click.
+- Changing extent snaps to the `sizeM` cell that contains the stored lat/lon. Old 1500/2000 stash keys from the previous 500 m grow layout miss.
 - Ortho is 20 cm per pixel up to 8192, so a 2000 m tile is about 0.24 m per pixel.
 - Detection radius 4 m merges nearby crowns into one instance.

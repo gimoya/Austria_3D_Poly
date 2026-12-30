@@ -8,7 +8,7 @@ const MAX_BYTES = 512 * 1024 * 1024;
 const CELL_M = 1;
 
 export function viewKey({ lat, lon, sizeM }) {
-  const { hitE, hitN } = hitCell(lat, lon);
+  const { hitE, hitN } = hitCell(lat, lon, sizeM);
   return `${hitE},${hitN},${sizeM},${CELL_M}`;
 }
 

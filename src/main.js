@@ -19,11 +19,17 @@ import {
   setTerrainSlope,
 } from "./terrain/material.js";
 import { buildSidewallMesh } from "./terrain/sidewalls.js";
+import { carveWaterBowls } from "./terrain/waterCarve.js";
 import { buildTrees } from "./veg/trees.js";
 import { buildNdom, detectTrees } from "./veg/detect.js";
 import { buildBuildings } from "./struct/buildings.js";
 import { buildWater } from "./struct/water.js";
 import { createViewer } from "./scene/viewer.js";
+import {
+  exportSceneGlb,
+  packProject,
+  sceneFilename,
+} from "./scene/glb.js";
 import { bindClippedFogObject } from "./scene/fog.js";
 import { mountPanel } from "./ui/panel.js";
 import { openLocationPicker } from "./ui/picker.js";
@@ -58,15 +64,18 @@ const state = {
   slopeDeg: 50,
   showTrees: true,
   showBuildings: true,
-  showFog: true,
+  showFog: false,
   sunTime: "midday",
 };
+
+viewer.setFogEnabled(state.showFog);
 
 let terrainMesh = null;
 let sidewallMesh = null;
 let waterMesh = null;
 let scenery = null;
 let loadedHf = null;
+let loadedView = null;
 
 const LOAD_DOTS = [".", "..", "..."];
 let loadLayer = "";
@@ -179,6 +188,13 @@ async function applyLoadedView({
   waters,
   treeDetections,
 }) {
+  loadedView = {
+    natural,
+    ortho,
+    buildings,
+    waters,
+    treeDetections,
+  };
   disposeObject(terrainMesh);
   disposeObject(sidewallMesh);
   disposeObject(waterMesh);
@@ -186,22 +202,28 @@ async function applyLoadedView({
 
   await setLoading("mesh");
   debugBreak();
+  const carveDone = debugTimed("Water bowls");
+  const carved = await carveWaterBowls(natural, waters);
+  carveDone();
+  await yieldToUi();
+
+  debugBreak();
   const terrainDone = debugTimed("Terrain mesh");
   terrainMesh = new THREE.Mesh(
-    await buildTerrainGeometry(natural),
+    await buildTerrainGeometry(carved),
     await createTerrainMaterial(state.slopeDeg, createOrthoTexture(ortho)),
   );
   terrainMesh.receiveShadow = true;
   viewer.root.add(terrainMesh);
   bindClippedFogObject(terrainMesh);
   terrainDone(
-    `${natural.nx}×${natural.ny}\n${extentX(natural)}×${extentZ(natural)} m\nz ${natural.zmin.toFixed(1)}–${natural.zmax.toFixed(1)}`,
+    `${carved.nx}×${carved.ny}\n${extentX(carved)}×${extentZ(carved)} m\nz ${carved.zmin.toFixed(1)}–${carved.zmax.toFixed(1)}`,
   );
   await yieldToUi();
 
   debugBreak();
   const sidewallDone = debugTimed("Sidewalls");
-  sidewallMesh = await buildSidewallMesh(natural);
+  sidewallMesh = await buildSidewallMesh(carved);
   viewer.root.add(sidewallMesh);
   bindClippedFogObject(sidewallMesh);
   sidewallDone();
@@ -209,35 +231,36 @@ async function applyLoadedView({
 
   debugBreak();
   const waterDone = debugTimed("Water mesh");
-  waterMesh = await buildWater(natural, waters);
+  waterMesh = await buildWater(natural, waters, carved);
   viewer.root.add(waterMesh);
   bindClippedFogObject(waterMesh);
-  waterDone(`features ${waters.length}\nplanes ${waterMesh.children.length}`);
+  waterDone(`features ${waters.length}\nsurfaces ${waterMesh.children.length}`);
   await yieldToUi();
 
   scenery = new THREE.Group();
   debugBreak();
   const treesDone = debugTimed("Tree mesh");
-  scenery.add(await buildTrees(natural, treeDetections, ortho));
+  scenery.add(await buildTrees(carved, treeDetections, ortho));
   treesDone(`${treeDetections.length}`);
   await yieldToUi();
   debugBreak();
   const buildingsDone = debugTimed("Building mesh");
-  scenery.add(await buildBuildings(natural, buildings, ortho));
+  scenery.add(await buildBuildings(carved, buildings, ortho));
   buildingsDone();
   viewer.root.add(scenery);
   bindClippedFogObject(scenery);
   applySceneryVisibility();
 
   viewer.setTerrainBlock(
-    extentX(natural) / 2,
-    extentZ(natural) / 2,
+    extentX(carved) / 2,
+    extentZ(carved) / 2,
     -50,
-    natural.zmax - natural.zmin + 55,
+    carved.zmax - carved.zmin + 55,
   );
   viewer.setTerrainHeightfield(natural);
 
   loadedHf = natural;
+  loadedView.natural = carved;
   const centerH = sampleHeight(natural, 0, 0);
   if (centerH == null) {
     throw new Error("Terrain mesh has no height at the view center.");
@@ -250,6 +273,7 @@ async function applyLoadedView({
   debugLog("View");
   debugDetail(`${extentX(natural)}×${extentZ(natural)} m`);
   debugDetail(`z ${natural.zmin.toFixed(0)}–${natural.zmax.toFixed(0)}`);
+  panel.setSceneryVisible(true);
   clearStatus();
 }
 
@@ -436,9 +460,11 @@ const panel = mountPanel(document.getElementById("panel-body"), state, {
     keepStartCameraAboveTerrain();
   },
   onPick: () => {
+    const sizeEl = document.getElementById("sizeM");
     openLocationPicker({
       lat: state.lat,
       lon: state.lon,
+      sizeM: sizeEl ? Number(sizeEl.value) : state.sizeM,
       onConfirm: (lat, lon) => {
         state.lat = lat;
         state.lon = lon;
@@ -470,7 +496,28 @@ const panel = mountPanel(document.getElementById("panel-body"), state, {
     state.sunTime = sunTime;
     viewer.setSun(sunTime);
   },
+  onExport: () => {
+    exportScene();
+  },
 });
+
+async function exportScene() {
+  try {
+    if (!loadedView || !terrainMesh) {
+      throw new Error("Load terrain before exporting a GLB.");
+    }
+    await setLoading("export");
+    await exportSceneGlb(
+      viewer.root,
+      packProject({ state, view: loadedView }),
+      sceneFilename(state),
+    );
+    clearStatus();
+  } catch (err) {
+    console.error(err);
+    setError(err);
+  }
+}
 
 const panelBody = document.getElementById("panel-body");
 const panelToggle = document.getElementById("panel-toggle");

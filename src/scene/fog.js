@@ -8,7 +8,7 @@ const fogUniforms = {
   uFogMin: { value: new THREE.Vector3(-250, 0, -250) },
   uFogMax: { value: new THREE.Vector3(250, 160, 250) },
   uFogDensity: { value: FOG_DENSITY },
-  uFogOn: { value: 1 },
+  uFogOn: { value: 0 },
 };
 
 export function installClippedFog(scene) {

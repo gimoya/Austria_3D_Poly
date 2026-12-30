@@ -193,9 +193,15 @@ body,
   color: var(--text);
 }
 
-#panel #pick {
+#panel #pick,
+#panel #reload,
+#panel #exportGlb {
   width: 100%;
   margin: 0 0 8px;
+}
+
+#panel #scenery[hidden] {
+  display: none;
 }
 
 #picker {

@@ -25,6 +25,10 @@ export function wgs84ToLaea(lon, lat) {
   return proj4("WGS84", "EPSG:3035", [lon, lat]);
 }
 
+export function laeaToWgs84(east, north) {
+  return proj4("EPSG:3035", "WGS84", [east, north]);
+}
+
 export function laeaToGkCentral(east, north) {
   return proj4("EPSG:3035", "EPSG:31255", [east, north]);
 }
@@ -47,23 +51,21 @@ function tilesForBounds(kind, minX, minY, maxX, maxY) {
   return tiles;
 }
 
-export function hitCell(lat, lon) {
+export function hitCell(lat, lon, sizeM) {
+  if (!EXTENTS_M.includes(sizeM)) {
+    throw new Error("Extent must be 500, 1000, 1500 or 2000 m.");
+  }
   const [east, north] = wgs84ToLaea(lon, lat);
   return {
-    hitE: Math.floor(east / GRID_M) * GRID_M,
-    hitN: Math.floor(north / GRID_M) * GRID_M,
+    hitE: Math.floor(east / sizeM) * sizeM,
+    hitN: Math.floor(north / sizeM) * sizeM,
   };
 }
 
 export function bevExtent(lat, lon, sizeM) {
-  if (!EXTENTS_M.includes(sizeM)) {
-    throw new Error("Extent must be 500, 1000, 1500 or 2000 m.");
-  }
-  const { hitE, hitN } = hitCell(lat, lon);
-  const cells = sizeM / GRID_M;
-  const before = Math.floor((cells - 1) / 2);
-  const minX = hitE - before * GRID_M;
-  const minY = hitN - before * GRID_M;
+  const { hitE, hitN } = hitCell(lat, lon, sizeM);
+  const minX = hitE;
+  const minY = hitN;
   const maxX = minX + sizeM;
   const maxY = minY + sizeM;
   return {

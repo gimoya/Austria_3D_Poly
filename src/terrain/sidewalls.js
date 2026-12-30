@@ -2,7 +2,6 @@ import * as THREE from "three";
 import { yieldIfDue } from "../ui/yieldUi.js";
 
 const BASE_UNDER_MIN_M = 50;
-const OUT_M = 0.05;
 const TEXTURE_DEPTH_M = 220;
 const TEXTURE_TILE_M = 160;
 const TEX_W = 1024;
@@ -191,12 +190,8 @@ async function buildSidewallGeometry(hf) {
     const start = positions.length / 3;
     for (let k = 0; k < pts.length; k++) {
       const { i, j } = pts[k];
-      let x = -((hf.nx - 1) * hf.cellM) / 2 + i * hf.cellM;
-      let z = -((hf.ny - 1) * hf.cellM) / 2 + j * hf.cellM;
-      if (i === 0) x -= OUT_M;
-      if (i === hf.nx - 1) x += OUT_M;
-      if (j === 0) z -= OUT_M;
-      if (j === hf.ny - 1) z += OUT_M;
+      const x = -((hf.nx - 1) * hf.cellM) / 2 + i * hf.cellM;
+      const z = -((hf.ny - 1) * hf.cellM) / 2 + j * hf.cellM;
       const topY = hf.heights[j * hf.nx + i] - hf.zmin;
       const u = (k * hf.cellM) / TEXTURE_TILE_M;
       const soilY = Math.max(baseY, topY - TEXTURE_DEPTH_M);
